@@ -130,7 +130,7 @@ def main():
         df_final = pd.DataFrame(nouvelles_lignes, columns=COLONNES_CIBLES)
         # Supprime d'éventuels doublons exacts
         df_final = df_final.drop_duplicates()
-        df_final.to_csv("sondages.csv", index=False, encoding="utf-8")
+        df_final.to_csv("sondages_1er_tour_2027.csv", index=False, encoding="utf-8")
         print(f"Mise à jour réussie : {len(df_final)} lignes enregistrées.")
 
 if __name__ == "__main__":
