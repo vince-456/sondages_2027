@@ -1,0 +1,37 @@
+name: Actualiser automatiquement les sondages
+
+on:
+  schedule:
+    # Tous les jours à 07:15 UTC (08:15 à Paris en hiver, 09:15 en été).
+    - cron: "15 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-csv:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Télécharger et convertir les nouveaux sondages
+        run: python scripts/update_sondages.py
+
+      - name: Enregistrer le CSV mis à jour dans GitHub
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sondages_1er_tour_2027.csv
+          if git diff --cached --quiet; then
+            echo "Aucune modification du CSV."
+          else
+            git commit -m "Mise à jour automatique des sondages"
+            git push
+          fi
