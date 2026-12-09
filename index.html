@@ -4630,7 +4630,7 @@ const FUSION_PRESETS = [
     // Initialisation au chargement avec le CSV réel embarqué
     window.addEventListener("DOMContentLoaded", () => {
       const rawCsv = document.getElementById("embeddedCsv").textContent;
-      const initialDataset = parsePollingCSV(rawCsv, "tous_les_sondages_1er_tour_2027.csv");
+      const initialDataset = parsePollingCSV(rawCsv, "sondages_1er_tour_2027.csv");
       loadDatasetIntoState(initialDataset);
     });
   </script>
