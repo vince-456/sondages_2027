@@ -1760,7 +1760,7 @@ const FUSION_PRESETS = [
       return { startDate: start.toISOString().slice(0, 10), endDate };
     }
 
-    function parsePollingCSV(csvText, sourceName = "tous_les_sondages_1er_tour_2027.csv") {
+    function parsePollingCSV(csvText, sourceName = "sondages_1er_tour_2027.csv") {
       try {
         const lines = csvText
           .split(/\r?\n/)
