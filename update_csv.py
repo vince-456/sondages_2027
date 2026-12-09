@@ -2,6 +2,7 @@ import pandas as pd
 import requests
 from bs4 import BeautifulSoup
 import re
+import io
 
 URL = "https://fr.wikipedia.org/wiki/Liste_de_sondages_sur_l%27%C3%A9lection_pr%C3%A9sidentielle_fran%C3%A7aise_de_2027"
 HEADERS = {"User-Agent": "Sondages2027Tracker/1.0 (contact@exemple.fr)"}
@@ -86,7 +87,7 @@ def main():
     resp.raise_for_status()
     
     # Extraction de tous les tableaux de la page
-    tables = pd.read_html(resp.text, decimal=",", thousands=" ")
+    tables = pd.read_html(io.StringIO(resp.text), decimal=",", thousands=" ")
     nouvelles_lignes = []
 
     for df in tables:
