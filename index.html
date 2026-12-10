@@ -1715,7 +1715,7 @@ const FUSION_PRESETS = [
       yAxisMode: "auto",
       yMin: 0,
       yMax: 40,
-      topNCount: 8,
+      topNCount: 5,
       topSortMode: "high",
       familySelectMode: "replace",
       selectedCandidates: new Set(),
@@ -1728,7 +1728,7 @@ const FUSION_PRESETS = [
       pollFilterSondeurs: new Set(),
       pollFilterCandidateSearch: "",
       pollFilterSondeurSearch: "",
-      pollFilterTopN: 8,
+      pollFilterTopN: 5,
       pollFilterTopMode: "polled",
       activeView: "evolution",
       drawerVisible: true,
@@ -1869,7 +1869,7 @@ const FUSION_PRESETS = [
       return metrics;
     }
 
-    function loadDatasetIntoState(dataset) {
+	function loadDatasetIntoState(dataset) {
       appState.dataset = dataset;
       appState.candidateMetrics = computeGlobalCandidateMetrics(dataset);
       appState.sortedCandidates = [...dataset.candidates].sort((a, b) => {
@@ -1886,15 +1886,16 @@ const FUSION_PRESETS = [
       appState.startDate = minDate;
       appState.endDate = maxDate;
 
-		const latestRow = dataset.rows[dataset.rows.length - 1];
-		const top5LatestRow = latestRow
-		? Object.entries(latestRow.scores)
-			.filter(([, score]) => typeof score === "number" && Number.isFinite(score))
-			.sort((a, b) => b[1] - a[1])
-			.slice(0, 5)
-			.map(([cand]) => cand)
-		: [];
-		appState.selectedCandidates = new Set(top5LatestRow);
+      // <-- REMPLACE L'ANCIEN BLOC "const latestRow = ..." PAR CE CODE ICI :
+      const latestWave = dataset.waves[dataset.waves.length - 1];
+      const top5LatestWave = latestWave
+        ? Object.entries(latestWave.avgScores || {})
+            .filter(([, score]) => typeof score === "number" && Number.isFinite(score))
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 5)
+            .map(([cand]) => cand)
+        : [];
+      appState.selectedCandidates = new Set(top5LatestWave);
 
       const startInput = document.getElementById("startDateInput");
       const endInput = document.getElementById("endDateInput");
@@ -3466,7 +3467,7 @@ const FUSION_PRESETS = [
             <div class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="font-semibold text-slate-600">Top</span>
-                <input type="number" min="1" max="50" value="${appState.topNCount || 8}" data-fusion-topn-input="${f.id}" aria-label="Nombre de candidats dans le Top N" class="w-14 px-1.5 py-0.5 rounded border border-slate-300 bg-white font-mono text-xs font-bold text-slate-800" />
+                <input type="number" min="1" max="50" value="${appState.topNCount || 5}" data-fusion-topn-input="${f.id}" aria-label="Nombre de candidats dans le Top N" class="w-14 px-1.5 py-0.5 rounded border border-slate-300 bg-white font-mono text-xs font-bold text-slate-800" />
                 <select data-fusion-topn-mode="${f.id}" aria-label="Critère de classement du Top N" class="px-2 py-0.5 rounded border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 cursor-pointer">
                   <option value="high" ${(appState.topSortMode || "high") === "high" ? "selected" : ""}>Les plus hauts</option>
                   <option value="polled" ${appState.topSortMode === "polled" ? "selected" : ""}>Les plus sondés</option>
