@@ -424,14 +424,19 @@ def filter_authorized_sources(
 
 def source_priority(row: dict[str, str]) -> int:
     source = normalize(row.get("source", ""))
+
+    # Wikipédia est prioritaire
+    if source == "wikipedia":
+        return 3
+
+    # Sources manuelles : priorité secondaire
     if source == "manuel":
         valid, kind = is_valid_manual_source_url(row.get("url_source", ""))
         if valid and kind == "commission":
-            return 3
-        if valid:
             return 2
-    if source == "wikipedia":
-        return 1
+        if valid:
+            return 1
+
     return 0
 
 
