@@ -97,6 +97,35 @@
       width: 4rem;
     }
 
+    /* Curseur plus large et plus visible dans la liste principale des candidats. */
+    .report-percent-input-wide {
+      width: 11.5rem;
+    }
+
+    .report-control-wide {
+      gap: 0.4rem;
+    }
+
+    .report-percent-input-wide::-webkit-slider-runnable-track {
+      height: 0.65rem;
+    }
+
+    .report-percent-input-wide::-moz-range-track,
+    .report-percent-input-wide::-moz-range-progress {
+      height: 0.65rem;
+    }
+
+    .report-percent-input-wide::-webkit-slider-thumb {
+      width: 1.25rem;
+      height: 1.25rem;
+      margin-top: -0.3rem;
+    }
+
+    .report-percent-input-wide::-moz-range-thumb {
+      width: 1rem;
+      height: 1rem;
+    }
+
     .report-control-compact {
       gap: 0.25rem;
     }
@@ -3297,12 +3326,12 @@ const FUSION_PRESETS = [
       })[character]);
     }
 
-    function renderReportControl(value, color, label, dataAttributes, compact = false) {
+    function renderReportControl(value, color, label, dataAttributes, compact = false, wide = false) {
       return `
-        <label class="inline-flex items-center gap-1 shrink-0 font-mono text-[10px] ${compact ? "report-control-compact" : ""}" title="${label}">
+        <label class="inline-flex items-center gap-1 shrink-0 font-mono text-[10px] ${compact ? "report-control-compact" : ""} ${wide ? "report-control-wide" : ""}" title="${label}">
           <span class="text-slate-400">Report</span>
           <input type="range" min="0" max="100" step="1" value="${value}" aria-label="${label}" ${dataAttributes}
-            class="report-percent-input ${compact ? "report-percent-input-compact" : ""}" style="--report-color:${color}; --report-fill:${value}%" />
+            class="report-percent-input ${compact ? "report-percent-input-compact" : ""} ${wide ? "report-percent-input-wide" : ""}" style="--report-color:${color}; --report-fill:${value}%" />
           <span data-report-percent-value class="w-8 text-right font-bold" style="color:${color}">${value}%</span>
         </label>
       `;
@@ -3798,13 +3827,15 @@ const FUSION_PRESETS = [
               <button type="button" data-cand="${cand}" class="cand-row-btn flex-1 min-w-0 py-2 px-2 flex items-center gap-2 text-left text-xs rounded-md transition cursor-pointer ${
                 checked ? "bg-blue-50/60" : "hover:bg-slate-50"
               }">
-                <span class="h-4 w-4 rounded flex items-center justify-center border shrink-0 ${
-                  checked ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-300"
-                }">${checked ? "✓" : ""}</span>
-                <span class="min-w-0 flex-1 truncate ${
-                  checked ? "font-bold text-slate-900" : hasData ? "font-medium text-slate-700" : "font-normal text-slate-400"
-                }">${cand}</span>
-                ${fam ? `<span class="${FAMILY_TAG_CLASSES} ${fam.badgeClass} max-w-[88px] shrink-0 truncate" style="${fam.badgeStyle || ""}" title="${fam.label}">${fam.label}</span>` : ""}
+                <span class="flex items-center gap-2 min-w-0 flex-1">
+                  <span class="h-4 w-4 rounded flex items-center justify-center border shrink-0 ${
+                    checked ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-300"
+                  }">${checked ? "✓" : ""}</span>
+                  <span class="min-w-0 flex-1 truncate ${
+                    checked ? "font-bold text-slate-900" : hasData ? "font-medium text-slate-700" : "font-normal text-slate-400"
+                  }">${cand}</span>
+                  ${fam ? `<span class="${FAMILY_TAG_CLASSES} ${fam.badgeClass} max-w-[88px] shrink-0 truncate" style="${fam.badgeStyle || ""}" title="${fam.label}">${fam.label}</span>` : ""}
+                </span>
                 ${!hasData ? `<span class="text-[10px] text-slate-300 shrink-0">0 sondage(s)</span>` : ""}
               </button>
               ${renderReportControl(
@@ -3812,6 +3843,7 @@ const FUSION_PRESETS = [
                 candidateColor,
                 `Taux de report de ${cand}`,
                 `data-report-scope="candidate" data-candidate="${cand}"`,
+                true,
                 true
               )}
             </div>
