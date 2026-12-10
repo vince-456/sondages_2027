@@ -9,7 +9,7 @@ on:
       - '.github/workflows/actualiser-csv.yml'
   schedule:
     # Tous les jours à 07:15 UTC (08:15 à Paris en hiver, 09:15 en été).
-    - cron: "15 7 * * *"
+    - cron: "	0 */6 * * *"
   workflow_dispatch:
 
 permissions:
