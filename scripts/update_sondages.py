@@ -400,27 +400,23 @@ def is_valid_manual_source_url(value: str) -> tuple[bool, str]:
 def filter_authorized_sources(
     source_rows: list[dict[str, str]],
 ) -> tuple[list[dict[str, str]], Counter[str]]:
-    accepted: list[dict[str, str]] = []
-    counts: Counter[str] = Counter()
+    accepted = []
+    counts = Counter()
+
     for row in source_rows:
         source = normalize(row.get("source", ""))
+
         if source == "wikipedia":
             accepted.append(row)
             counts["wikipedia_acceptees"] += 1
+
         elif source == "manuel":
-            valid, kind = is_valid_manual_source_url(row.get("url_source", ""))
-            if valid and kind == "commission":
-                accepted.append(row)
-                counts["manuel_commission_acceptees"] += 1
-            elif valid:
-                accepted.append(row)
-                counts["manuel_publication_institut_acceptees"] += 1
-            else:
-                counts["manuel_sans_url_https_ignorees"] += 1
+            counts["manuel_temporairement_ignorees"] += 1
+
         else:
             counts["autres_sources_ignorees"] += 1
-    return accepted, counts
 
+    return accepted, counts
 
 def source_priority(row: dict[str, str]) -> int:
     source = normalize(row.get("source", ""))
