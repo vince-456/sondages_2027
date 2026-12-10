@@ -1025,7 +1025,15 @@ def html_cell_text(cell) -> str:
 
 
 def html_cell_values(cell) -> list[tuple[str, str | None]]:
-    """Extrait les scores et éventuels candidats alternatifs d'une cellule HTML."""
+    """Extrait le score de chaque ligne d'une cellule et son candidat éventuel.
+
+    Dans Wikipédia, une cellule peut contenir :
+        score du candidat de l'en-tête
+        <br> nom du candidat alternatif + score alternatif
+
+    Le score alternatif est placé après le nom lié. Il ne faut donc surtout
+    pas associer le premier score de la cellule au nom alternatif.
+    """
     if cell is None:
         return [("", None)]
 
@@ -1033,22 +1041,39 @@ def html_cell_values(cell) -> list[tuple[str, str | None]]:
     fragments = re.split(r"<hr\b[^>]*>", inner_html, flags=re.I)
     results: list[tuple[str, str | None]] = []
 
-    for fragment in fragments:
-        parts = re.split(r"<br\b[^>]*>", fragment, maxsplit=1, flags=re.I)
-        score = html_cell_text(parts[0])
-        candidate = None
+    score_pattern = re.compile(r"(?:<=|≤|<)\s*\d+(?:[,.]\d+)?|-?\d+(?:[,.]\d+)?")
 
-        if len(parts) > 1:
-            candidate_soup = BeautifulSoup(parts[1], "lxml")
-            links = candidate_soup.find_all("a")
+    for fragment in fragments:
+        chunks = re.split(r"<br\b[^>]*>", fragment, flags=re.I)
+        for chunk in chunks:
+            chunk_soup = BeautifulSoup(chunk, "lxml")
+            for ignored in chunk_soup.select("sup.reference, .mw-editsection, script, style"):
+                ignored.decompose()
+
+            links = [
+                link for link in chunk_soup.find_all("a")
+                if link.get_text(" ", strip=True)
+                and not link.find_parent("sup", class_="reference")
+            ]
+            candidate = None
             if links:
                 candidate = " ".join(links[0].get_text(" ", strip=True).split())
-            else:
-                plain = html_cell_text(candidate_soup)
-                if plain and len(plain) <= 60:
-                    candidate = plain
+                # Le nom du candidat est un libellé, pas une partie du score.
+                for link in links:
+                    link.decompose()
 
-        results.append((score, candidate))
+            plain = chunk_soup.get_text(" ", strip=True)
+            plain = plain.replace("\u00a0", " ").replace("\u202f", " ").replace("\u2009", " ")
+            plain = " ".join(plain.split())
+            match = score_pattern.search(plain)
+
+            if match:
+                results.append((match.group(0).replace(" ", ""), candidate))
+            elif not candidate and plain:
+                # Conserver les cellules vides, tirets et valeurs censurées
+                # telles quelles afin que normalize_score applique la règle
+                # habituelle (<1 => 0 ; tiret => vide).
+                results.append((plain, None))
 
     return results or [("", None)]
 
