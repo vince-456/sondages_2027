@@ -723,6 +723,19 @@ def main() -> int:
         )
 
     deduped_rows, dedup_stats, conflicts = deduplicate_source_rows(authorized_rows)
+
+    # Compter les lignes conservées pour chaque source
+    retained_sources = Counter(
+        normalize(row.get("source", "")) for row in deduped_rows
+    )
+
+    print(f"Lignes Wikipédia conservées : {retained_sources['wikipedia']}")
+    print(f"Lignes manuelles conservées : {retained_sources['manuel']}")
+    print(
+        "Lignes écartées à cause de la priorité : "
+        f"{dedup_stats['lignes_ecartees_source_secondaire']}"
+    )
+
     updated_rows, build_stats, censored_scores, unknown_candidates = build_source_wide_rows(
         deduped_rows, headers, candidate_mapping
     )
