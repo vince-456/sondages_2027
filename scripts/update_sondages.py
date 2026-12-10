@@ -1611,6 +1611,7 @@ def main() -> int:
             "scores_censures_convertis_en_zero",
             "sondages_avant_periode_ignores",
             "doublons_strictement_identiques_ignores",
+            "hypotheses_exclues_regle_projet",
         }:
             print(f"{key} : {value}")
     print(f"\nCSV actualisé : {CSV_PATH}")
