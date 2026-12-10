@@ -433,12 +433,41 @@ def normalize_score(value: str) -> tuple[str, bool]:
 
 
 def clean_sample(value: str) -> str:
-    raw = str(value or "")
-    raw = re.sub(r"\{\{\s*formatnum\s*[:|]\s*([^{}|]+).*?\}\}", r"\1", raw, flags=re.I)
-    raw = re.sub(r"<[^>]+>", "", raw)
-    raw = raw.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
-    raw = re.sub(r"[^0-9]", "", raw)
-    return raw
+    # Ne récupérer un effectif que si toute la cellule est réellement numérique.
+    # Extraire simplement les chiffres d'une cellule quelconque est dangereux :
+    # une URL peut contenir « 2027 » et être prise pour un faux échantillon.
+    raw = str(value or "").strip()
+    raw = re.sub(
+        r"<ref\b[^>]*>.*?</ref\s*>|<ref\b[^>]*/\s*>",
+        "",
+        raw,
+        flags=re.I | re.S,
+    )
+
+    # Formats Wikipédia usuels : {{formatnum:12005}}, {{formatnum|12005}},
+    # et {{nombre|12005}}.
+    template = re.fullmatch(
+        r"\s*\{\{\s*(?:formatnum|nombre)\s*[:|]\s*([^{}]+?)\s*\}\}\s*",
+        raw,
+        flags=re.I,
+    )
+    if template:
+        raw = template.group(1)
+    else:
+        raw = re.sub(r"<[^>]+>", "", raw)
+        raw = raw.replace("'", "").strip()
+
+    raw = raw.replace("\u00a0", " ").replace("\u202f", " ").strip()
+
+    # Entier seul, éventuellement avec séparateurs de milliers.
+    # Les décimales, URL et textes contenant des chiffres sont refusés.
+    if re.fullmatch(r"\d+", raw):
+        return raw
+    if re.fullmatch(r"\d{1,3}(?:[ \u00a0\u202f]\d{3})+", raw):
+        return re.sub(r"[ \u00a0\u202f]", "", raw)
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", raw):
+        return re.sub(r"[.,]", "", raw)
+    return ""
 
 
 def institute_from_cell(attributes: str, content: str) -> str:
@@ -560,6 +589,39 @@ def is_date_cell(content: str, default_year: int | None) -> bool:
 
 def is_numeric_sample(content: str) -> bool:
     return bool(clean_sample(content))
+
+
+def find_sample_cell_index(
+    row_cells: list[tuple[str, str]],
+    date_index: int,
+) -> int | None:
+    """Repère la cellule d'échantillon sans supposer qu'elle suit Date.
+
+    Certains tableaux Wikipédia ont une cellule supplémentaire ou une
+    disposition particulière entre Date et Échantillon. On identifie donc
+    l'échantillon par sa valeur : un effectif de sondage est un entier
+    supérieur à 100, alors qu'un score candidat ne peut pas dépasser 100.
+    La cellule peut être située avant ou après la Date dans le wikitexte.
+    """
+    candidates: list[tuple[int, int, int]] = []
+    for index, (_, content) in enumerate(row_cells):
+        if index == date_index:
+            continue
+        raw = clean_sample(content)
+        if not raw:
+            continue
+        value = int(raw)
+        # Un échantillon doit être un effectif entier d'au moins 100 personnes.
+        # La cellule immédiatement après Date est la position habituelle ; elle
+        # est prioritaire lorsqu'elle contient un effectif valide.
+        if 100 <= value <= 1_000_000:
+            candidates.append((0 if index == date_index + 1 else 1,
+                               abs(index - date_index), index))
+
+    if not candidates:
+        return None
+    candidates.sort()
+    return candidates[0][2]
 
 
 def parse_candidate_row(
@@ -694,15 +756,9 @@ def parse_wiki_table(
                 continue
 
             date_attributes, date_content = row_cells[date_index]
-            sample_attributes, sample_content = row_cells[date_index + 1]
             parsed_dates = parse_wiki_date_range(date_content, default_year)
-            sample = clean_sample(sample_content)
             if parsed_dates is None:
                 stats["dates_illisibles"] += 1
-                active_poll = None
-                continue
-            if not sample:
-                stats["echantillons_illisibles"] += 1
                 active_poll = None
                 continue
 
@@ -715,6 +771,25 @@ def parse_wiki_table(
                 stats["sondages_commencant_avant_periode_ignores"] += 1
                 active_poll = None
                 continue
+
+            sample_index = find_sample_cell_index(row_cells, date_index)
+            if sample_index is None:
+                stats["echantillons_illisibles"] += 1
+                raise RuntimeError(
+                    "Import annulé : aucun échantillon entier supérieur ou égal à 100 "
+                    f"n'a été trouvé pour {current_institute} / "
+                    f"{clean_wiki_text(date_content)!r}. "
+                    "Le CSV existant n'a pas été modifié."
+                )
+            sample_attributes, sample_content = row_cells[sample_index]
+            sample = clean_sample(sample_content)
+            if not sample or int(sample) < 100:
+                stats["echantillons_illisibles"] += 1
+                raise RuntimeError(
+                    "Import annulé : échantillon invalide (minimum 100) pour "
+                    f"{current_institute} / {clean_wiki_text(date_content)!r} : "
+                    f"{sample_content!r}. Le CSV existant n'a pas été modifié."
+                )
 
             active_poll = {
                 "institute": current_institute,
@@ -732,7 +807,13 @@ def parse_wiki_table(
                 "sample_remaining": max(0, rowspan_of(sample_attributes) - 1),
             }
             stats["sondages_lus"] += 1
-            candidate_cells = row_cells[date_index + 2:]
+            # Toutes les cellules après Date sont candidates, à l'exception
+            # de la cellule d'échantillon identifiée par son effectif. Cela
+            # gère aussi les tables où une cellule de score apparaît avant N.
+            candidate_cells = [
+                cell for index, cell in enumerate(row_cells)
+                if index > date_index and index != sample_index
+            ]
         elif active_poll and active_poll["remaining"] > 0:
             # Les lignes suivantes d'une même hypothèse n'ont plus Date ni
             # Échantillon lorsque ces cellules ont rowspan. On suit aussi le
@@ -751,12 +832,18 @@ def parse_wiki_table(
                     continue
                 repeated_sample_attributes, repeated_sample_content = row_cells[0]
                 repeated_sample = clean_sample(repeated_sample_content)
-                if repeated_sample:
+                if repeated_sample and int(repeated_sample) >= 100:
+                    # Une nouvelle cellule N n'est retirée que si elle contient
+                    # bien un effectif valide. Une première valeur candidate
+                    # (ex. 1, 14 ou 35) doit rester dans les scores.
                     active_poll["sample"] = repeated_sample
-                active_poll["sample_remaining"] = max(
-                    0, rowspan_of(repeated_sample_attributes) - 1
-                )
-                candidate_cells = row_cells[1:]
+                    active_poll["sample_remaining"] = max(
+                        0, rowspan_of(repeated_sample_attributes) - 1
+                    )
+                    candidate_cells = row_cells[1:]
+                else:
+                    active_poll["sample_remaining"] = 0
+                    candidate_cells = row_cells
         else:
             continue
 
