@@ -1337,6 +1337,28 @@ def parse_html_table(
             f"{format_french_date_range(active_poll['start'], active_poll['end'])} / "
             f"échantillon {active_poll['sample']}"
         )
+        if active_poll["start"] == date(2024, 4, 2):
+            print(f"DEBUG AVRIL row={row_index} table={table_number}")
+            for debug_column, debug_header in candidate_columns:
+                debug_entry = grid.get(debug_column)
+                if debug_entry is not None:
+                    debug_cell = debug_entry[0]
+                    print(
+                        "DEBUG_CELL",
+                        debug_column,
+                        repr(debug_header),
+                        "origin=",
+                        debug_entry[1],
+                        "colspan=",
+                        debug_cell.get("colspan", "1"),
+                        "rowspan=",
+                        debug_cell.get("rowspan", "1"),
+                        "text=",
+                        repr(html_cell_text(debug_cell)),
+                        "html=",
+                        str(debug_cell),
+                    )
+
         scores: dict[str, str] = {}
         # expand_html_table() répète une cellule à chaque colonne couverte par
         # son colspan. Un score ne doit être lu qu'une fois, sur sa première
