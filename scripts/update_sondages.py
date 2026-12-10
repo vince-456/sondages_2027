@@ -1251,6 +1251,13 @@ def parse_html_table(
             date_cell, _ = date_entry
             start_date, end_date = parsed_dates
 
+            # Le CSV du projet commence volontairement le 25 octobre 2022.
+            # On ignore les sondages antérieurs, comme dans l'ancien importeur.
+            if end_date < EARLIEST_EXPECTED_DATE or start_date < EARLIEST_EXPECTED_DATE:
+                stats["sondages_avant_periode_ignores"] += 1
+                active_poll = None
+                continue
+
             sample_entry = grid.get(sample_col)
             sample_text = html_cell_text(sample_entry[0]) if sample_entry else ""
             sample = clean_sample(sample_text)
