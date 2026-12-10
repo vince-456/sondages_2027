@@ -1127,13 +1127,6 @@
 	return fallbackColor;
 	}
 
-    function getFamilyForCandidate(cand) {
-      for (const fam of POLITICAL_FAMILIES) {
-        if (fam.members.includes(cand)) return fam;
-      }
-      return null;
-    }
-
     function computeFusionScore(presentValues, mode = "sum") {
       if (!presentValues || presentValues.length === 0) return null;
       const sum = presentValues.reduce((acc, v) => acc + v, 0);
@@ -1141,6 +1134,121 @@
       if (mode === "max") return Math.max(...presentValues);
       return sum;
     }
+	const CANDIDATE_PARTIES = {
+		RN: { label: "RN", color: "#0D378A" },
+		LFI: { label: "LFI", color: "#D52B1E" },
+		REN: { label: "REN", color: "#FFD600" },
+		NE: { label: "NE", color: "#2B5B84" },
+		PP: { label: "PP", color: "#FF7F7F" },
+		HOR: { label: "HOR", color: "#4F86F7" },
+		LR: { label: "LR", color: "#0055A4" },
+		LC: { label: "LC", color: "#0288D1" },
+		PS: { label: "PS", color: "#E75480" },
+		LE: { label: "LE", color: "#00A85F" },
+		REC: { label: "REC", color: "#2E1A47" },
+		MODEM: { label: "MODEM", color: "#FFA500" },
+		SE: { label: "SE", color: "#64748B" },
+		DEB: { label: "DEB", color: "#E03C31" },
+		LFH: { label: "LFH", color: "#5C6BC0" },
+		NPA: { label: "NPA", color: "#B71C1C" },
+		DLF: { label: "DLF", color: "#003399" },
+		PCF: { label: "PCF", color: "#DD0000" },
+		RES: { label: "RES", color: "#795548" },
+		UPR: { label: "UPR", color: "#1A237E" },
+		NF: { label: "NF", color: "#283593" },
+		GRS: { label: "GRS", color: "#C62828" },
+		LO: { label: "LO", color: "#BB0000" }
+	};
+
+	const CANDIDATE_PARTY_LINKS = {
+		"Mélenchon": "LFI",
+		"Arthaud": "LO",
+		"Poutou": "NPA",
+		"Ruffin": "DEB",
+		"Bonnal": "SE",
+		"Maurel": "GRS",
+		"Roussel": "PCF",
+		"Tondelier": "LE",
+		"Jadot": "LE",
+		"Rousseau": "LE",
+		"Glucksmann": "PP",
+		"Faure": "PS",
+		"Hollande": "PS",
+		"Royal": "PS",
+		"Cazeneuve": "PS",
+		"Bouamrane": "PS",
+		"Guedj": "PS",
+		"Delga": "PS",
+		"Hidalgo": "PS",
+		"Philippe": "HOR",
+		"Attal": "REN",
+		"Villepin": "LFH",
+		"Bayrou": "MODEM",
+		"Lecornu": "REN",
+		"Darmanin": "REN",
+		"Borne": "REN",
+		"Castex": "REN",
+		"Braun-Pivet": "REN",
+		"Macron": "REN",
+		"Retailleau": "LR",
+		"Lisnard": "NE",
+		"Wauquiez": "LR",
+		"Le Maire": "LR",
+		"Bertrand": "LR",
+		"Barnier": "LR",
+		"Riner": "LR",
+		"Pécresse": "LR",
+		"Candidat LR": "LR",
+		"Dupont-Aignan": "DLF",
+		"Asselineau": "UPR",
+		"Lassalle": "RES",
+		"Le Pen": "RN",
+		"Bardella": "RN",
+		"Candidat RN": "RN",
+		"Zemmour": "REC",
+		"Knafo": "REC",
+		"Villiers": "REC",
+		"Polony": "SE",
+		"Lagarde": "SE",
+		"Candidat divers": "SE"
+	};
+
+	function hexToRgb(hex) {
+	const clean = String(hex || "").replace("#", "").trim();
+	if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+	return {
+		r: parseInt(clean.slice(0, 2), 16),
+		g: parseInt(clean.slice(2, 4), 16),
+		b: parseInt(clean.slice(4, 6), 16)
+	};
+	}
+
+	function getPartyBadgeStyle(color) {
+	const rgb = hexToRgb(color);
+	if (!rgb) {
+		return "background-color:#f1f5f9;color:#334155;border-color:#cbd5e1;";
+	}
+	const { r, g, b } = rgb;
+	const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+	const textColor = luminance > 0.62
+		? `rgb(${Math.round(r * 0.35)}, ${Math.round(g * 0.35)}, ${Math.round(b * 0.35)})`
+		: `rgb(${r}, ${g}, ${b})`;
+	return `background-color:rgba(${r}, ${g}, ${b}, 0.12);color:${textColor};border-color:rgba(${r}, ${g}, ${b}, 0.38);`;
+	}
+
+	function getFamilyForCandidate(cand) {
+	const partyKey = CANDIDATE_PARTY_LINKS[cand];
+	const party = partyKey ? CANDIDATE_PARTIES[partyKey] : null;
+	if (!party) return null;
+
+	return {
+		id: partyKey,
+		label: party.label,
+		color: party.color,
+		badgeClass: "",
+		badgeStyle: getPartyBadgeStyle(party.color)
+	};
+	}
 
     function normalizeReportPct(value) {
       const pct = Number(value);
@@ -3348,7 +3456,7 @@ const FUSION_PRESETS = [
                   <span class="min-w-0 flex-1 truncate ${
                     picked ? "font-bold text-slate-900" : hasData ? "font-medium text-slate-700" : "font-normal text-slate-400"
                   }">${cand}</span>
-                  ${fam ? `<span class="${FAMILY_TAG_CLASSES} ${fam.badgeClass} max-w-[88px] shrink-0 truncate" title="${fam.label}">${fam.label}</span>` : ""}
+                  ${fam ? `<span class="${FAMILY_TAG_CLASSES} ${fam.badgeClass} max-w-[88px] shrink-0 truncate" style="${fam.badgeStyle || ""}" title="${fam.label}">${fam.label}</span>` : ""}
                   ${!hasData ? `<span class="text-[10px] text-slate-300 shrink-0">0 sondage(s)</span>` : ""}
                 </button>
                 ${renderReportControl(
@@ -3720,7 +3828,7 @@ const FUSION_PRESETS = [
                 <span class="min-w-0 flex-1 truncate ${
                   checked ? "font-bold text-slate-900" : hasData ? "font-medium text-slate-700" : "font-normal text-slate-400"
                 }">${cand}</span>
-                ${fam ? `<span class="${FAMILY_TAG_CLASSES} ${fam.badgeClass} max-w-[88px] shrink-0 truncate" title="${fam.label}">${fam.label}</span>` : ""}
+                ${fam ? `<span class="${FAMILY_TAG_CLASSES} ${fam.badgeClass} max-w-[88px] shrink-0 truncate" style="${fam.badgeStyle || ""}" title="${fam.label}">${fam.label}</span>` : ""}
                 ${!hasData ? `<span class="text-[10px] text-slate-300 shrink-0">0 sondage(s)</span>` : ""}
               </button>
               ${renderReportControl(
@@ -3825,7 +3933,7 @@ const FUSION_PRESETS = [
               <span class="flex items-center gap-2 min-w-0">
                 <span class="h-4 w-4 rounded flex items-center justify-center border shrink-0 ${selected ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-300"}">${selected ? "✓" : ""}</span>
                 <span class="min-w-0 flex-1 truncate ${selected ? "font-bold text-slate-900" : hasData ? "font-medium text-slate-700" : "font-normal text-slate-400"}">${escapeHtml(candidate)}</span>
-                ${family ? `<span class="${FAMILY_TAG_CLASSES} ${family.badgeClass} max-w-[88px] shrink-0 truncate" title="${escapeHtml(family.label)}">${escapeHtml(family.label)}</span>` : ""}
+                ${family ? `<span class="${FAMILY_TAG_CLASSES} ${family.badgeClass} max-w-[88px] shrink-0 truncate" style="${family.badgeStyle || ""}" title="${escapeHtml(family.label)}">${escapeHtml(family.label)}</span>` : ""}
               </span>
               ${!hasData ? `<span class="text-[10px] text-slate-300 shrink-0">0 sondage(s)</span>` : ""}
             </button>
