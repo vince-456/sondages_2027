@@ -24,13 +24,13 @@ jobs:
       - name: Télécharger et convertir les nouveaux sondages
         run: python scripts/update_sondages.py
 
-      - name: Enregistrer le CSV mis à jour dans GitHub
+      - name: Enregistrer le CSV et le référentiel candidats dans GitHub
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sondages_1er_tour_2027.csv
+          git add sondages_1er_tour_2027.csv scripts/candidate_columns.json
           if git diff --cached --quiet; then
-            echo "Aucune modification du CSV."
+            echo "Aucune modification des données."
           else
             git commit -m "Mise à jour automatique des sondages"
             git push
