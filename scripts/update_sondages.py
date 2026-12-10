@@ -1025,12 +1025,7 @@ def html_cell_text(cell) -> str:
 
 
 def html_cell_values(cell) -> list[tuple[str, str | None]]:
-    """Extrait le score et le candidat alternatif éventuel d'une cellule HTML.
-
-    Convention des tableaux Wikipédia : le nombre précède le lien vers le
-    candidat alternatif. Exemple : « 29<br>Ruffin » signifie 29 pour Ruffin,
-    et non 29 pour le candidat indiqué dans l'en-tête de la colonne.
-    """
+    """Extrait le score et le candidat alternatif éventuel d'une cellule HTML."""
     if cell is None:
         return [("", None)]
 
@@ -1040,13 +1035,18 @@ def html_cell_values(cell) -> list[tuple[str, str | None]]:
 
     for fragment in fragments:
         parts = re.split(r"<br\b[^>]*>", fragment, maxsplit=1, flags=re.I)
-        score_part = html_cell_text(parts[0])
         candidate = None
 
         if len(parts) > 1:
+            # Cas habituel : score suivi d'un <br> et du candidat.
+            score_part = html_cell_text(parts[0])
+
             candidate_soup = BeautifulSoup(parts[1], "lxml")
-            for ignored in candidate_soup.select("sup.reference, .mw-editsection, script, style"):
+            for ignored in candidate_soup.select(
+                "sup.reference, .mw-editsection, script, style"
+            ):
                 ignored.decompose()
+
             links = candidate_soup.find_all("a")
             if links:
                 candidate = " ".join(links[0].get_text(" ", strip=True).split())
@@ -1054,6 +1054,27 @@ def html_cell_values(cell) -> list[tuple[str, str | None]]:
                 plain = html_cell_text(candidate_soup)
                 if plain and len(plain) <= 60:
                     candidate = plain
+
+        else:
+            # Nouveau cas : candidat dans <small>, sans <br> préalable.
+            fragment_soup = BeautifulSoup(fragment, "lxml")
+
+            for ignored in fragment_soup.select(
+                "sup.reference, .mw-editsection, script, style"
+            ):
+                ignored.decompose()
+
+            small = fragment_soup.find("small")
+
+            if small:
+                links = small.find_all("a")
+                if links:
+                    candidate = " ".join(
+                        links[0].get_text(" ", strip=True).split()
+                    )
+                    small.decompose()
+
+            score_part = html_cell_text(fragment_soup)
 
         results.append((score_part, candidate))
 
