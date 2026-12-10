@@ -1929,7 +1929,6 @@ const FUSION_PRESETS = [
       appState.startDate = minDate;
       appState.endDate = maxDate;
 
-      // <-- REMPLACE L'ANCIEN BLOC "const latestRow = ..." PAR CE CODE ICI :
       const latestWave = dataset.waves[dataset.waves.length - 1];
       const top5LatestWave = latestWave
         ? Object.entries(latestWave.avgScores || {})
@@ -4144,31 +4143,6 @@ const FUSION_PRESETS = [
         renderAll();
       });
     });
-
-    function syncSmoothingUI(pct) {
-      const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-      appState.smoothingPct = clamped;
-      document.getElementById("smoothingSlider").value = String(clamped);
-      const labelText =
-        clamped === 0
-          ? "0% (Aucun)"
-          : clamped < 35
-          ? `${clamped}% (Léger)`
-          : clamped < 65
-          ? `${clamped}% (Moyen)`
-          : clamped < 90
-          ? `${clamped}% (Fort)`
-          : `${clamped}% (Ultra-lissé)`;
-      const lblEl = document.getElementById("smoothingPctLabel"); if (lblEl) lblEl.textContent = labelText;
-
-      document.querySelectorAll(".smooth-preset-btn").forEach((b) => {
-        const isMatch = Number(b.dataset.smooth) === clamped;
-        b.className = `smooth-preset-btn px-2 py-0.5 rounded border border-transparent text-[11px] ${
-          isMatch ? "font-semibold" : "font-medium"
-        } cursor-pointer`;
-        setStateToggle(b, isMatch);
-      });
-    }
 
     document.getElementById("smoothingSlider").addEventListener("input", (e) => {
       appState.smoothingPct = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
