@@ -1338,6 +1338,11 @@ def parse_html_table(
             f"échantillon {active_poll['sample']}"
         )
         scores: dict[str, str] = {}
+        # expand_html_table() répète une cellule à chaque colonne couverte par
+        # son colspan. Un score ne doit être lu qu'une fois, sur sa première
+        # colonne candidate, sans quoi il serait dupliqué dans plusieurs
+        # candidats.
+        seen_candidate_cells: set[int] = set()
 
         for column, header_name in candidate_columns:
             cell_entry = grid.get(column)
@@ -1346,6 +1351,10 @@ def parse_html_table(
             cell = cell_entry[0]
             if getattr(cell, "name", None) != "td":
                 continue
+            cell_identity = id(cell)
+            if cell_identity in seen_candidate_cells:
+                continue
+            seen_candidate_cells.add(cell_identity)
 
             for raw_score, substituted_candidate in html_cell_values(cell):
                 candidate_name = substituted_candidate or header_name
