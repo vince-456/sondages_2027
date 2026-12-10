@@ -591,7 +591,7 @@
                         <div class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div class="flex items-center gap-1.5">
                             <span class="font-semibold text-slate-600">Top</span>
-                            <input id="topNInput" type="number" min="1" max="50" value="8" aria-label="Nombre de candidats dans le Top N" class="w-14 px-1.5 py-0.5 rounded border border-slate-300 bg-white font-mono text-xs font-bold text-slate-800" />
+                            <input id="topNInput" type="number" min="1" max="50" value="5" aria-label="Nombre de candidats dans le Top N" class="w-14 px-1.5 py-0.5 rounded border border-slate-300 bg-white font-mono text-xs font-bold text-slate-800" />
                             <select id="topSortModeSelect" aria-label="Critère de classement du Top N" class="px-2 py-0.5 rounded border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 cursor-pointer">
                               <option value="high">Les plus hauts</option>
                               <option value="polled">Les plus sondés</option>
@@ -721,7 +721,7 @@
                         <div class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div class="flex items-center gap-1.5">
                             <span class="font-semibold text-slate-600">Top</span>
-                            <input id="pollFilterTopNInput" type="number" min="1" max="50" value="8" aria-label="Nombre de candidats à sélectionner" class="w-14 px-1.5 py-0.5 rounded border border-slate-300 bg-white font-mono text-xs font-bold text-slate-800" />
+                            <input id="pollFilterTopNInput" type="number" min="1" max="50" value="5" aria-label="Nombre de candidats à sélectionner" class="w-14 px-1.5 py-0.5 rounded border border-slate-300 bg-white font-mono text-xs font-bold text-slate-800" />
                             <select id="pollFilterTopModeSelect" aria-label="Critère de classement" class="px-2 py-0.5 rounded border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 cursor-pointer">
                               <option value="polled">Les plus sondés</option>
                               <option value="high">Les plus hauts</option>
@@ -4018,7 +4018,7 @@ const FUSION_PRESETS = [
 
     document.getElementById("applyPollFilterTopNBtn").addEventListener("click", () => {
       const maxCount = Math.max(1, appState.dataset.candidates.length);
-      const n = Math.max(1, Math.min(maxCount, parseInt(document.getElementById("pollFilterTopNInput").value, 10) || 8));
+      const n = Math.max(1, Math.min(maxCount, parseInt(document.getElementById("pollFilterTopNInput").value, 10) || 5));
       const mode = document.getElementById("pollFilterTopModeSelect").value;
       const stats = getWindowCandidateStats();
       const ranked = stats.filter((item) => item.lineCount > 0).sort((a, b) => mode === "polled"
@@ -4211,7 +4211,7 @@ const FUSION_PRESETS = [
     }
 
     document.getElementById("applyTopNBtn").addEventListener("click", () => {
-      const n = Math.max(1, Math.min(appState.dataset.candidates.length, parseInt(document.getElementById("topNInput").value, 10) || 8));
+      const n = Math.max(1, Math.min(appState.dataset.candidates.length, parseInt(document.getElementById("topNInput").value, 10) || 5));
       const mode = document.getElementById("topSortModeSelect").value;
       appState.topNCount = n;
       appState.topSortMode = mode;
@@ -4232,14 +4232,14 @@ const FUSION_PRESETS = [
 
     document.querySelectorAll(".topn-quick-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const val = parseInt(btn.dataset.topn, 10) || 8;
+        const val = parseInt(btn.dataset.topn, 10) || 5;
         appState.topN = val;
         document.getElementById("topNInput").value = String(val);
       });
     });
 
     document.getElementById("topNInput").addEventListener("input", (e) => {
-      appState.topN = Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 8));
+      appState.topN = Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 5));
     });
 
     function getWindowCandidateStats() {
@@ -4266,7 +4266,7 @@ const FUSION_PRESETS = [
     }
 
     document.getElementById("selectTopHighestBtn")?.addEventListener("click", () => {
-      const n = Math.max(1, Math.min(50, parseInt(document.getElementById("topNInput").value, 10) || 8));
+      const n = Math.max(1, Math.min(50, parseInt(document.getElementById("topNInput").value, 10) || 5));
       const stats = getWindowCandidateStats()
         .filter((s) => s.lineCount > 0)
         .sort((a, b) => b.meanScore - a.meanScore || b.lineCount - a.lineCount);
@@ -4275,7 +4275,7 @@ const FUSION_PRESETS = [
     });
 
     document.getElementById("selectTopPolledBtn")?.addEventListener("click", () => {
-      const n = Math.max(1, Math.min(50, parseInt(document.getElementById("topNInput").value, 10) || 8));
+      const n = Math.max(1, Math.min(50, parseInt(document.getElementById("topNInput").value, 10) || 5));
       const stats = getWindowCandidateStats()
         .filter((s) => s.lineCount > 0)
         .sort((a, b) => b.lineCount - a.lineCount || b.meanScore - a.meanScore);
