@@ -3465,17 +3465,19 @@ const FUSION_PRESETS = [
             const reportPct = getFusionMemberReportPct(f, cand);
             const candidateColor = getCandidateColor(cand);
             return `
-              <div class="fusion-candidate-row flex items-center gap-1 py-1 px-1">
-                <button type="button" data-fusion-candidate="${cand}" data-fusion-id="${f.id}" class="fusion-candidate-btn flex-1 min-w-0 py-1.5 px-2 flex items-center gap-2 text-left text-xs rounded-md transition cursor-pointer ${
+              <div class="fusion-candidate-row relative flex items-center gap-1 py-1 px-1">
+                <button type="button" data-fusion-candidate="${cand}" data-fusion-id="${f.id}" class="fusion-candidate-btn w-full min-w-0 py-2 px-2 flex items-center justify-between gap-2 text-left text-xs rounded-md transition cursor-pointer ${
                   picked ? "bg-blue-50/60" : "hover:bg-slate-50"
                 }">
-                  <span class="h-4 w-4 rounded flex items-center justify-center border shrink-0 ${
-                    picked ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-300"
-                  }">${picked ? "✓" : ""}</span>
-                  <span class="min-w-0 flex-1 truncate ${
-                    picked ? "font-bold text-slate-900" : hasData ? "font-medium text-slate-700" : "font-normal text-slate-400"
-                  }">${cand}</span>
-                  ${fam ? `<span class="${FAMILY_TAG_CLASSES} ${fam.badgeClass} max-w-[88px] shrink-0 truncate" style="${fam.badgeStyle || ""}" title="${fam.label}">${fam.label}</span>` : ""}
+                  <span class="flex items-center gap-2 min-w-0">
+                    <span class="h-4 w-4 rounded flex items-center justify-center border shrink-0 ${
+                      picked ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-300"
+                    }">${picked ? "✓" : ""}</span>
+                    <span class="min-w-0 flex-1 truncate ${
+                      picked ? "font-bold text-slate-900" : hasData ? "font-medium text-slate-700" : "font-normal text-slate-400"
+                    }">${escapeHtml(cand)}</span>
+                    ${fam ? `<span class="${FAMILY_TAG_CLASSES} ${fam.badgeClass} max-w-[88px] shrink-0 truncate" style="${fam.badgeStyle || ""}" title="${escapeHtml(fam.label)}">${escapeHtml(fam.label)}</span>` : ""}
+                  </span>
                   ${!hasData ? `<span class="text-[10px] text-slate-300 shrink-0">0 sondage(s)</span>` : ""}
                 </button>
                 ${renderReportControl(
@@ -3483,6 +3485,7 @@ const FUSION_PRESETS = [
                   candidateColor,
                   `Taux de report de ${cand} dans cette fusion`,
                   `data-report-scope="fusion-member" data-candidate="${cand}" data-fusion-id="${f.id}"`,
+                  true,
                   true
                 )}
               </div>
