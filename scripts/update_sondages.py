@@ -488,6 +488,7 @@ def institute_from_cell(attributes: str, content: str) -> str:
 
 
 def map_institute(value: str) -> str:
+    """Ramène les libellés de commande/partenaires au nom de l'institut."""
     name = clean_wiki_text(value)
     key = normalize(name)
     if "harris" in key:
@@ -498,6 +499,18 @@ def map_institute(value: str) -> str:
         return "Ipsos"
     if "opinionway" in key:
         return "OpinionWay"
+    if key.startswith("ifop"):
+        return "Ifop"
+    if key.startswith("elabe"):
+        return "Elabe"
+    if key.startswith("odoxa"):
+        return "Odoxa"
+    if key.startswith("yougov"):
+        return "YouGov"
+    if key.startswith("verian"):
+        return "Verian"
+    if key.startswith("kantar"):
+        return "Kantar"
     if key == "toluna harris interactive":
         return "Harris"
     return name
