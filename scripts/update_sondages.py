@@ -33,6 +33,12 @@ WIKIPEDIA_API = "https://fr.wikipedia.org/w/api.php"
 WIKIPEDIA_PAGE = "Liste_de_sondages_sur_l'élection_présidentielle_française_de_2027"
 EARLIEST_EXPECTED_DATE = date(2022, 10, 25)
 
+# Ces trois hypothèses Harris utilisent des candidats génériques non comparables
+# aux personnalités suivies par le site : elles sont volontairement exclues du CSV.
+EXCLUDED_POLL_SIGNATURES = {
+    ("harris", "24 25 avril 2025"),
+}
+
 MONTHS = {
     "janvier": 1,
     "fevrier": 2,
@@ -1437,6 +1443,18 @@ def parse_all_first_tour_polls(
         )
         if not recognized:
             continue
+
+        # Exclure les sondages identifiés avant d'ajouter leurs lignes ou
+        # leurs éventuelles nouvelles colonnes au CSV final.
+        kept_rows = []
+        for row in parsed:
+            signature = (normalize(row.get("Sondeur", "")), normalize(row.get("Date", "")))
+            if signature in EXCLUDED_POLL_SIGNATURES:
+                stats["hypotheses_exclues_regle_projet"] += 1
+            else:
+                kept_rows.append(row)
+        parsed = kept_rows
+
         recognized_tables += 1
         records.extend(parsed)
         for row in parsed:
@@ -1581,6 +1599,7 @@ def main() -> int:
     print(f"Révision Wikipédia utilisée : {revision_id}")
     print(f"Tableaux du premier tour reconnus : {len(tables)}")
     print(f"Hypothèses du premier tour écrites : {len(rows)}")
+    print(f"Hypothèses Harris génériques exclues : {stats['hypotheses_exclues_regle_projet']}")
     print(f"Période : {rows[0]['Date']} → {rows[-1]['Date']}")
     print(f"Années présentes : {', '.join(map(str, years))}")
     print(f"Scores censurés convertis en 0 : {stats['scores_censures_convertis_en_zero']}")
