@@ -1217,12 +1217,17 @@ def parse_html_table(
 
         # Les lignes éditoriales (annonces de candidature, retraits, etc.)
         # occupent toute la largeur du tableau et ne sont pas des hypothèses.
-        if (
-            len(direct_cells) == 1
-            and max(1, int(direct_cells[0].get("colspan", 1) or 1)) >= max(3, total_columns - 1)
-        ):
-            active_poll = None
-            continue
+        if len(direct_cells) == 1:
+            try:
+                editorial_colspan = max(1, int(direct_cells[0].get("colspan", 1)))
+            except (TypeError, ValueError):
+                editorial_colspan = 1
+            if editorial_colspan > 1:
+                # Wikipédia insère parfois une annonce (candidature, retrait,
+                # événement politique) sur une cellule fusionnée sur toute la
+                # largeur du tableau. Ce n'est pas une ligne de sondage.
+                active_poll = None
+                continue
 
         date_entry = grid.get(date_col)
         parsed_dates = None
@@ -1231,8 +1236,16 @@ def parse_html_table(
         if date_entry is not None:
             date_cell, date_origin = date_entry
             date_text = html_cell_text(date_cell)
-            parsed_dates = parse_wiki_date_range(date_text, default_year)
-            starts_new_poll = parsed_dates is not None and date_origin == row_index
+            try:
+                date_colspan = max(1, int(date_cell.get("colspan", 1)))
+            except (TypeError, ValueError):
+                date_colspan = 1
+            # Une cellule éditoriale fusionnée peut traverser visuellement
+            # la colonne Date. Seule une vraie cellule Date isolée démarre
+            # un nouveau sondage.
+            if date_colspan == 1 and date_origin == row_index:
+                parsed_dates = parse_wiki_date_range(date_text, default_year)
+                starts_new_poll = parsed_dates is not None
 
         if starts_new_poll:
             date_cell, _ = date_entry
