@@ -1025,14 +1025,11 @@ def html_cell_text(cell) -> str:
 
 
 def html_cell_values(cell) -> list[tuple[str, str | None]]:
-    """Extrait le score de chaque ligne d'une cellule et son candidat éventuel.
+    """Extrait le score et le candidat alternatif éventuel d'une cellule HTML.
 
-    Dans Wikipédia, une cellule peut contenir :
-        score du candidat de l'en-tête
-        <br> nom du candidat alternatif + score alternatif
-
-    Le score alternatif est placé après le nom lié. Il ne faut donc surtout
-    pas associer le premier score de la cellule au nom alternatif.
+    Convention des tableaux Wikipédia : le nombre précède le lien vers le
+    candidat alternatif. Exemple : « 29<br>Ruffin » signifie 29 pour Ruffin,
+    et non 29 pour le candidat indiqué dans l'en-tête de la colonne.
     """
     if cell is None:
         return [("", None)]
@@ -1041,39 +1038,24 @@ def html_cell_values(cell) -> list[tuple[str, str | None]]:
     fragments = re.split(r"<hr\b[^>]*>", inner_html, flags=re.I)
     results: list[tuple[str, str | None]] = []
 
-    score_pattern = re.compile(r"(?:<=|≤|<)\s*\d+(?:[,.]\d+)?|-?\d+(?:[,.]\d+)?")
-
     for fragment in fragments:
-        chunks = re.split(r"<br\b[^>]*>", fragment, flags=re.I)
-        for chunk in chunks:
-            chunk_soup = BeautifulSoup(chunk, "lxml")
-            for ignored in chunk_soup.select("sup.reference, .mw-editsection, script, style"):
-                ignored.decompose()
+        parts = re.split(r"<br\b[^>]*>", fragment, maxsplit=1, flags=re.I)
+        score_part = html_cell_text(parts[0])
+        candidate = None
 
-            links = [
-                link for link in chunk_soup.find_all("a")
-                if link.get_text(" ", strip=True)
-                and not link.find_parent("sup", class_="reference")
-            ]
-            candidate = None
+        if len(parts) > 1:
+            candidate_soup = BeautifulSoup(parts[1], "lxml")
+            for ignored in candidate_soup.select("sup.reference, .mw-editsection, script, style"):
+                ignored.decompose()
+            links = candidate_soup.find_all("a")
             if links:
                 candidate = " ".join(links[0].get_text(" ", strip=True).split())
-                # Le nom du candidat est un libellé, pas une partie du score.
-                for link in links:
-                    link.decompose()
+            else:
+                plain = html_cell_text(candidate_soup)
+                if plain and len(plain) <= 60:
+                    candidate = plain
 
-            plain = chunk_soup.get_text(" ", strip=True)
-            plain = plain.replace("\u00a0", " ").replace("\u202f", " ").replace("\u2009", " ")
-            plain = " ".join(plain.split())
-            match = score_pattern.search(plain)
-
-            if match:
-                results.append((match.group(0).replace(" ", ""), candidate))
-            elif not candidate and plain:
-                # Conserver les cellules vides, tirets et valeurs censurées
-                # telles quelles afin que normalize_score applique la règle
-                # habituelle (<1 => 0 ; tiret => vide).
-                results.append((plain, None))
+        results.append((score_part, candidate))
 
     return results or [("", None)]
 
@@ -1337,28 +1319,6 @@ def parse_html_table(
             f"{format_french_date_range(active_poll['start'], active_poll['end'])} / "
             f"échantillon {active_poll['sample']}"
         )
-        if active_poll["start"] == date(2024, 4, 2):
-            print(f"DEBUG AVRIL row={row_index} table={table_number}")
-            for debug_column, debug_header in candidate_columns:
-                debug_entry = grid.get(debug_column)
-                if debug_entry is not None:
-                    debug_cell = debug_entry[0]
-                    print(
-                        "DEBUG_CELL",
-                        debug_column,
-                        repr(debug_header),
-                        "origin=",
-                        debug_entry[1],
-                        "colspan=",
-                        debug_cell.get("colspan", "1"),
-                        "rowspan=",
-                        debug_cell.get("rowspan", "1"),
-                        "text=",
-                        repr(html_cell_text(debug_cell)),
-                        "html=",
-                        str(debug_cell),
-                    )
-
         scores: dict[str, str] = {}
         # expand_html_table() répète une cellule à chaque colonne couverte par
         # son colspan. Un score ne doit être lu qu'une fois, sur sa première
