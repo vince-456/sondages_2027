@@ -106,7 +106,6 @@ CANDIDATE_ALIASES = {
     "jean castex": "Castex",
     "yael braun pivet": "Braun-Pivet",
     "carole delga": "Delga",
-    "eric ciotti": "Ciotti",
     "anne hidalgo": "Hidalgo",
     "valerie pecresse": "Pécresse",
     "emmanuel macron": "Macron",
