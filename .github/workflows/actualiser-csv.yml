@@ -21,6 +21,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Installer les dépendances
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install beautifulsoup4 pandas lxml
+
       - name: Télécharger et convertir les nouveaux sondages
         run: python scripts/update_sondages.py
 
