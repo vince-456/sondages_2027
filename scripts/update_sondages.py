@@ -4,7 +4,7 @@
 Source unique : l'article Wikipédia consacré aux sondages de la présidentielle
 française de 2027. Le script lit le wikitexte via l'API MediaWiki, ne parcourt
 que la section « Sondages concernant le premier tour » et reconstruit le CSV
-complet depuis 2023.
+complet depuis le 25 octobre 2022.
 
 Convention demandée : les valeurs censurées (<1, <0,5, <=1, ≤1, etc.) sont
 converties en 0. Les tirets et les cellules sans valeur restent vides.
@@ -30,7 +30,7 @@ CANDIDATE_MAP_PATH = ROOT / "scripts" / "candidate_columns.json"
 
 WIKIPEDIA_API = "https://fr.wikipedia.org/w/api.php"
 WIKIPEDIA_PAGE = "Liste_de_sondages_sur_l'élection_présidentielle_française_de_2027"
-EARLIEST_EXPECTED_DATE = date(2023, 3, 30)
+EARLIEST_EXPECTED_DATE = date(2022, 10, 25)
 
 MONTHS = {
     "janvier": 1,
@@ -489,14 +489,130 @@ def parse_cell_values(content: str) -> list[tuple[str, str | None]]:
     return results or [("", None)]
 
 
-def is_poll_start(line: str) -> bool:
-    if not line.startswith("|"):
-        return False
-    attributes, content = split_wiki_cell(line)
+def is_institute_cell(attributes: str, content: str) -> bool:
+    """Vrai pour la cellule de l'institut (même si elle couvre plusieurs enquêtes)."""
     return bool(
         re.search(r"\{\{\s*Sondeur\s*\|", attributes, flags=re.I)
         or re.search(r"\{\{\s*Sondeur\s*\|", content, flags=re.I)
     )
+
+
+def split_top_level_double_pipe(value: str) -> list[str]:
+    """Sépare les cellules écrites sur une même ligne avec ||.
+
+    Les doubles pipes à l'intérieur de modèles {{...}} ou de liens [[...]] ne
+    sont pas considérés comme des séparateurs de cellules.
+    """
+    parts: list[str] = []
+    curly_depth = 0
+    link_depth = 0
+    start = 0
+    i = 0
+    while i < len(value):
+        pair = value[i:i + 2]
+        if pair == "{{":
+            curly_depth += 1
+            i += 2
+            continue
+        if pair == "}}":
+            curly_depth = max(0, curly_depth - 1)
+            i += 2
+            continue
+        if pair == "[[":
+            link_depth += 1
+            i += 2
+            continue
+        if pair == "]]":
+            link_depth = max(0, link_depth - 1)
+            i += 2
+            continue
+        if pair == "||" and curly_depth == 0 and link_depth == 0:
+            parts.append(value[start:i].strip())
+            start = i + 2
+            i += 2
+            continue
+        i += 1
+    parts.append(value[start:].strip())
+    return parts
+
+
+def parse_data_row_cells(line: str) -> list[tuple[str, str]]:
+    """Transforme une ligne de tableau en cellules (attributs, contenu)."""
+    if not line.startswith("|") or line.startswith("|}"):
+        return []
+    body = line[1:]
+    cells = []
+    for part in split_top_level_double_pipe(body):
+        if not part:
+            continue
+        attributes, content = split_wiki_cell("|" + part)
+        cells.append((attributes, content))
+    return cells
+
+
+def is_date_cell(content: str, default_year: int | None) -> bool:
+    """Détecte une cellule de date, sans confondre un score ou un échantillon."""
+    normalized = normalize(clean_wiki_text(content))
+    if not any(month in normalized.split() for month in MONTHS):
+        return False
+    return parse_wiki_date_range(content, default_year) is not None
+
+
+def is_numeric_sample(content: str) -> bool:
+    return bool(clean_sample(content))
+
+
+def parse_candidate_row(
+    cells: list[tuple[str, str]],
+    candidate_columns: list[str],
+    headers: list[str],
+    candidate_mapping: dict[str, dict[str, str]],
+    stats: Counter,
+    context: str,
+) -> dict[str, str]:
+    """Convertit les cellules des candidats d'une hypothèse en scores."""
+    expanded: list[tuple[str, str]] = []
+    for attributes, content in cells:
+        colspan = max(1, colspan_of(attributes))
+        expanded.append((attributes, content))
+        expanded.extend([("", "")] * (colspan - 1))
+
+    if len(expanded) < len(candidate_columns):
+        expanded.extend([("", "")] * (len(candidate_columns) - len(expanded)))
+        stats["lignes_completees_colonnes_manquantes"] += 1
+    elif len(expanded) > len(candidate_columns):
+        expanded = expanded[:len(candidate_columns)]
+        stats["lignes_tronquees_colonnes_excedentaires"] += 1
+
+    scores: dict[str, str] = {}
+    for column_name, (_, content) in zip(candidate_columns, expanded):
+        for raw_score, substituted_candidate in parse_cell_values(content):
+            candidate_name = substituted_candidate or column_name
+            if "vote blanc" in normalize(candidate_name):
+                continue
+            score, was_censored = normalize_score(raw_score)
+            if was_censored:
+                stats["scores_censures_convertis_en_zero"] += 1
+            if not score:
+                continue
+
+            try:
+                numeric_score = Decimal(score.replace(",", "."))
+            except InvalidOperation as exc:
+                raise RuntimeError(
+                    f"Score non numérique après normalisation ({context}, {candidate_name}): {score!r}"
+                ) from exc
+            if numeric_score > Decimal("100"):
+                raise RuntimeError(
+                    "Import annulé : score supérieur à 100 détecté. "
+                    f"{context}, candidat {candidate_name!r}, score {score!r}. "
+                    "Le CSV existant n'a pas été modifié."
+                )
+
+            candidate_column = map_candidate(candidate_name, headers, candidate_mapping)
+            if candidate_column:
+                scores[candidate_column] = score
+    return scores
 
 
 def parse_wiki_table(
@@ -506,7 +622,12 @@ def parse_wiki_table(
     headers: list[str],
     candidate_mapping: dict[str, dict[str, str]],
 ) -> list[dict[str, str]]:
-    """Convertit un tableau du premier tour en lignes au format large du site."""
+    """Convertit un tableau du premier tour en lignes au format large du site.
+
+    Important : les limites d'une enquête sont données par le rowspan de la
+    cellule Date, et non par celui de la cellule Sondeur. Un même institut peut
+    couvrir plusieurs enquêtes successives avec une seule cellule rowspan.
+    """
     lines = [line.rstrip() for line in table_text.splitlines()]
     candidate_columns = extract_candidate_headers(table_text)
     if not candidate_columns:
@@ -516,126 +637,163 @@ def parse_wiki_table(
     if header_end is None:
         return []
 
-    # La colonne « Vote blanc » doit rester dans la liste pour conserver
-    # l'alignement des cellules ; elle sera ignorée au moment d'importer les scores.
-    if not candidate_columns:
-        return []
+    # Reconstituer les lignes physiques du tableau. Une ligne peut contenir
+    # plusieurs cellules séparées par || ; chaque cellule peut aussi avoir son
+    # propre rowspan/colspan.
+    physical_rows: list[list[tuple[str, str]]] = []
+    current_row: list[tuple[str, str]] = []
+    for line in lines[header_end + 1:]:
+        if line.startswith("|}"):
+            if current_row:
+                physical_rows.append(current_row)
+            break
+        if line.startswith("|-"):
+            if current_row:
+                physical_rows.append(current_row)
+                current_row = []
+            continue
+        if line.startswith("|") and not line.startswith("|+"):
+            current_row.extend(parse_data_row_cells(line))
+    else:
+        if current_row:
+            physical_rows.append(current_row)
 
     output: list[dict[str, str]] = []
-    i = header_end + 1
-    while i < len(lines):
-        line = lines[i]
-        if line.startswith("|}"):
-            break
-        if not is_poll_start(line):
-            i += 1
+    current_institute = "Institut inconnu"
+    active_poll: dict | None = None
+
+    for row_cells in physical_rows:
+        if not row_cells:
             continue
 
-        attributes, content = split_wiki_cell(line)
-        hypothesis_count = max(1, rowspan_of(attributes))
-        institute = map_institute(institute_from_cell(attributes, content))
-
-        if i + 2 >= len(lines):
-            stats["groupes_incomplets"] += 1
-            break
-        _, date_content = split_wiki_cell(lines[i + 1])
-        _, sample_content = split_wiki_cell(lines[i + 2])
-        parsed_dates = parse_wiki_date_range(date_content, default_year)
-        sample = clean_sample(sample_content)
-        i += 3
-
-        if parsed_dates is None:
-            stats["dates_illisibles"] += 1
-            # Ne pas associer les lignes suivantes au mauvais sondage.
-            while i < len(lines) and not is_poll_start(lines[i]) and not lines[i].startswith("|}"):
-                i += 1
+        # Une cellule d'événement (annonce de candidature, retrait, etc.) prend
+        # toute la largeur du tableau : elle ne constitue pas une hypothèse.
+        if len(row_cells) == 1 and colspan_of(row_cells[0][0]) >= len(candidate_columns) + 2:
+            active_poll = None
             continue
 
-        start, end = parsed_dates
-        hypotheses: list[list[list[tuple[str, str | None]]]] = []
-        current_cells: list[list[tuple[str, str | None]]] = []
-
-        while i < len(lines) and len(hypotheses) < hypothesis_count:
-            current_line = lines[i]
-            if current_line.startswith("|}"):
+        # Le sondeur peut être omis sur les lignes suivantes lorsque sa cellule
+        # rowspan couvre plusieurs enquêtes. On conserve alors l'institut courant.
+        for attributes, content in row_cells:
+            if is_institute_cell(attributes, content):
+                current_institute = map_institute(institute_from_cell(attributes, content))
                 break
-            if current_line.startswith("|-"):
-                if current_cells:
-                    hypotheses.append(current_cells)
-                    current_cells = []
-                    if len(hypotheses) >= hypothesis_count:
-                        i += 1
-                        break
-                i += 1
-                if i < len(lines) and is_poll_start(lines[i]):
-                    break
-                continue
-            if not current_line.startswith("|"):
-                i += 1
-                continue
 
-            cell_attributes, cell_content = split_wiki_cell(current_line)
-            colspan = colspan_of(cell_attributes)
-            # Les lignes d'annonce (candidature, retrait, etc.) traversent
-            # normalement toutes les colonnes du tableau : elles ne sont pas
-            # des hypothèses de sondage.
-            if colspan >= len(candidate_columns):
-                i += 1
+        date_index = next(
+            (index for index, (_, content) in enumerate(row_cells)
+             if is_date_cell(content, default_year)),
+            None,
+        )
+
+        if date_index is not None:
+            # Une nouvelle cellule Date marque une nouvelle enquête même si la
+            # cellule Sondeur est encore fusionnée avec le sondage précédent.
+            if date_index + 1 >= len(row_cells):
+                stats["groupes_incomplets"] += 1
+                active_poll = None
                 continue
 
-            current_cells.append(parse_cell_values(cell_content))
-            for _ in range(colspan - 1):
-                current_cells.append([("", None)])
-            i += 1
+            date_attributes, date_content = row_cells[date_index]
+            sample_attributes, sample_content = row_cells[date_index + 1]
+            parsed_dates = parse_wiki_date_range(date_content, default_year)
+            sample = clean_sample(sample_content)
+            if parsed_dates is None:
+                stats["dates_illisibles"] += 1
+                active_poll = None
+                continue
+            if not sample:
+                stats["echantillons_illisibles"] += 1
+                active_poll = None
+                continue
 
-        if current_cells and len(hypotheses) < hypothesis_count:
-            hypotheses.append(current_cells)
+            start_date, end_date = parsed_dates
+            if end_date < EARLIEST_EXPECTED_DATE:
+                stats["sondages_avant_periode_ignores"] += 1
+                active_poll = None
+                continue
+            if start_date < EARLIEST_EXPECTED_DATE:
+                stats["sondages_commencant_avant_periode_ignores"] += 1
+                active_poll = None
+                continue
 
-        if end < EARLIEST_EXPECTED_DATE:
-            stats["sondages_avant_periode_ignores"] += 1
+            active_poll = {
+                "institute": current_institute,
+                "start": start_date,
+                "end": end_date,
+                "sample": sample,
+                # C'est le rowspan de Date qui donne le nombre de lignes
+                # d'hypothèses pour CETTE enquête. Le rowspan de Sondeur peut
+                # englober plusieurs enquêtes et ne doit jamais être utilisé.
+                "remaining": max(
+                    1,
+                    rowspan_of(date_attributes),
+                    rowspan_of(sample_attributes),
+                ),
+                "sample_remaining": max(0, rowspan_of(sample_attributes) - 1),
+            }
+            stats["sondages_lus"] += 1
+            candidate_cells = row_cells[date_index + 2:]
+        elif active_poll and active_poll["remaining"] > 0:
+            # Les lignes suivantes d'une même hypothèse n'ont plus Date ni
+            # Échantillon lorsque ces cellules ont rowspan. On suit aussi le
+            # rowspan de l'échantillon séparément : il peut théoriquement se
+            # terminer avant celui de la date.
+            if active_poll["sample_remaining"] > 0:
+                # La cellule Échantillon est toujours fusionnée : aucune cellule
+                # de ce type n'apparaît dans cette ligne.
+                active_poll["sample_remaining"] -= 1
+                candidate_cells = row_cells
+            else:
+                # Si le rowspan de l'échantillon est plus court que celui de la
+                # date, Wikipédia réécrit l'échantillon au début de la ligne.
+                # On le retire avant de lire les colonnes des candidats.
+                if not row_cells:
+                    continue
+                repeated_sample_attributes, repeated_sample_content = row_cells[0]
+                repeated_sample = clean_sample(repeated_sample_content)
+                if repeated_sample:
+                    active_poll["sample"] = repeated_sample
+                active_poll["sample_remaining"] = max(
+                    0, rowspan_of(repeated_sample_attributes) - 1
+                )
+                candidate_cells = row_cells[1:]
+        else:
             continue
-        if start < EARLIEST_EXPECTED_DATE:
-            stats["sondages_commencant_avant_periode_ignores"] += 1
+
+        # Une ligne d'annonce peut apparaître à l'intérieur d'un groupe rowspan.
+        if len(candidate_cells) == 1 and colspan_of(candidate_cells[0][0]) >= len(candidate_columns) + 2:
+            active_poll = None
             continue
 
-        for hypothesis in hypotheses:
-            if len(hypothesis) < len(candidate_columns):
-                hypothesis.extend([[('', None)]] * (len(candidate_columns) - len(hypothesis)))
-                stats["lignes_completees_colonnes_manquantes"] += 1
-            elif len(hypothesis) > len(candidate_columns):
-                hypothesis = hypothesis[:len(candidate_columns)]
-                stats["lignes_tronquees_colonnes_excedentaires"] += 1
-
-            scores: dict[str, str] = {}
-            for column_name, measures in zip(candidate_columns, hypothesis):
-                for raw_score, substituted_candidate in measures:
-                    candidate_name = substituted_candidate or column_name
-                    if "vote blanc" in normalize(candidate_name):
-                        continue
-                    score, was_censored = normalize_score(raw_score)
-                    if was_censored:
-                        stats["scores_censures_convertis_en_zero"] += 1
-                    if not score:
-                        continue
-                    candidate_column = map_candidate(candidate_name, headers, candidate_mapping)
-                    if candidate_column:
-                        scores[candidate_column] = score
-
-            if not scores:
-                stats["hypotheses_sans_score"] += 1
-                continue
-
+        context = (
+            f"{active_poll['institute']} / "
+            f"{format_french_date_range(active_poll['start'], active_poll['end'])} / "
+            f"échantillon {active_poll['sample']}"
+        )
+        scores = parse_candidate_row(
+            candidate_cells,
+            candidate_columns,
+            headers,
+            candidate_mapping,
+            stats,
+            context,
+        )
+        if scores:
             row = {
-                "Année": str(end.year),
-                "Date": format_french_date_range(start, end),
-                "Sondeur": institute,
-                "Échantillon": sample,
+                "Année": str(active_poll["end"].year),
+                "Date": format_french_date_range(active_poll["start"], active_poll["end"]),
+                "Sondeur": active_poll["institute"],
+                "Échantillon": active_poll["sample"],
             }
             row.update(scores)
             output.append(row)
+        else:
+            stats["hypotheses_sans_score"] += 1
 
-        stats["sondages_lus"] += 1
-        i = max(i, header_end + 1)
+        active_poll["remaining"] -= 1
+        if active_poll["remaining"] <= 0:
+            active_poll = None
+        stats["lignes_hypotheses_lues"] += 1
 
     return output
 
@@ -802,7 +960,7 @@ def parse_all_first_tour_polls(wikitext: str, headers: list[str], mapping: dict[
     if not starts or min(starts) != EARLIEST_EXPECTED_DATE:
         earliest = min(starts).isoformat() if starts else "aucune date"
         raise RuntimeError(
-            f"La première date attendue est le 30 mars 2023, mais l'extraction commence le {earliest}. "
+            f"La première date attendue est le 25 octobre 2022, mais l'extraction commence le {earliest}. "
             "Le CSV n'a pas été modifié."
         )
     missing_years = {2023, 2024, 2025, 2026} - years
@@ -818,6 +976,27 @@ def parse_all_first_tour_polls(wikitext: str, headers: list[str], mapping: dict[
 def parse_csv_date_end(label: str, year: int) -> date | None:
     parsed = parse_wiki_date_range(label, year)
     return parsed[1] if parsed else None
+
+
+def validate_scores_before_write(rows: list[dict[str, str]], headers: list[str]) -> None:
+    """Dernière barrière : refuse tout score candidat hors de l'intervalle 0–100."""
+    for row_number, row in enumerate(rows, start=2):
+        for column in headers[4:]:
+            raw = str(row.get(column, "")).strip()
+            if not raw:
+                continue
+            try:
+                value = Decimal(raw.replace(",", "."))
+            except InvalidOperation as exc:
+                raise RuntimeError(
+                    f"Score illisible avant écriture, ligne {row_number}, colonne {column!r}: {raw!r}. "
+                    "Le CSV existant n'a pas été modifié."
+                ) from exc
+            if value < 0 or value > 100:
+                raise RuntimeError(
+                    f"Score interdit avant écriture, ligne {row_number}, colonne {column!r}: {raw!r}. "
+                    "Un score candidat doit être compris entre 0 et 100. Le CSV existant n'a pas été modifié."
+                )
 
 
 def write_csv(headers: list[str], rows: list[dict[str, str]]) -> None:
@@ -850,6 +1029,7 @@ def main() -> int:
     if not rows:
         raise RuntimeError("Aucune hypothèse du premier tour exploitable : CSV inchangé.")
 
+    validate_scores_before_write(rows, headers)
     write_csv(headers, rows)
     save_candidate_mapping(candidate_mapping)
 
@@ -861,7 +1041,7 @@ def main() -> int:
     print(f"Période : {rows[0]['Date']} → {rows[-1]['Date']}")
     print(f"Années présentes : {', '.join(map(str, years))}")
     print(f"Scores censurés convertis en 0 : {stats['scores_censures_convertis_en_zero']}")
-    print(f"Sondages ignorés avant le 30 mars 2023 : {stats['sondages_avant_periode_ignores']}")
+    print(f"Sondages ignorés avant le 25 octobre 2022 : {stats['sondages_avant_periode_ignores']}")
     print(f"Doublons strictement identiques ignorés : {stats['doublons_strictement_identiques_ignores']}")
     print(f"Colonnes candidates dans le CSV : {len(headers) - 4}")
     for key, value in sorted(stats.items()):
