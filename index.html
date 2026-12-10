@@ -2523,15 +2523,11 @@ const FUSION_PRESETS = [
       const spanMs = Math.max(1, endTs - startTs);
       const keptTicks = [];
       let previousRight = -Infinity;
-      for (const tick of ticks) {
+	  for (const tick of ticks) {
         const x = ((tick.timestamp - startTs) / spanMs) * innerWidth;
-        const nearLeftEdge = x < 38;
-        const nearRightEdge = x > innerWidth - 38;
         const textWidth = Math.max(34, tick.label.length * 4.6 + 4);
-        const left = nearLeftEdge ? x + 3 : nearRightEdge ? x - 3 - textWidth : x - textWidth / 2;
-        const right = nearLeftEdge ? x + 3 + textWidth : nearRightEdge ? x - 3 : x + textWidth / 2;
-        const edgePadding = 2;
-        if (left < edgePadding || right > innerWidth - edgePadding) continue;
+        const left = x - textWidth / 2;
+        const right = x + textWidth / 2;
         if (left < previousRight + 8) continue;
         keptTicks.push(tick);
         previousRight = right;
@@ -2653,15 +2649,11 @@ const FUSION_PRESETS = [
       // Les libellés sont actualisés pendant le déplacement horizontal.
       const xAxisTicks = getCalendarXAxisTicks(startTs, endTs, INNER_W);
       svgParts.push(`<g id="xAxisLabelsGroup">`);
-      for (const tick of xAxisTicks.ticks) {
+	  for (const tick of xAxisTicks.ticks) {
         const x = scaleX(tick.timestamp);
         const fraction = (tick.timestamp - startTs) / spanMs;
-        const nearLeftEdge = x < PAD.left + 38;
-        const nearRightEdge = x > PAD.left + INNER_W - 38;
-        const anchor = nearLeftEdge ? "start" : nearRightEdge ? "end" : "middle";
-        const labelX = nearLeftEdge ? x + 3 : nearRightEdge ? x - 3 : x;
         svgParts.push(`<line x1="${x.toFixed(1)}" y1="${PAD.top}" x2="${x.toFixed(1)}" y2="${PAD.top + INNER_H}" stroke="${tick.monthStart ? "#e2e8f0" : "#f1f5f9"}" stroke-width="${tick.monthStart ? "0.9" : "0.65"}" />`);
-        svgParts.push(`<text data-x-frac="${fraction.toFixed(6)}" x="${labelX.toFixed(1)}" y="${PAD.top + INNER_H + 20}" text-anchor="${anchor}" font-size="8.25" fill="#64748b">${tick.label}</text>`);
+        svgParts.push(`<text data-x-frac="${fraction.toFixed(6)}" x="${x.toFixed(1)}" y="${PAD.top + INNER_H + 20}" text-anchor="middle" font-size="8.25" fill="#64748b">${tick.label}</text>`);
       }
       svgParts.push(`</g>`);
 
