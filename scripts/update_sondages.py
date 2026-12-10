@@ -2,7 +2,7 @@
 """Reconstitue le CSV des sondages du premier tour depuis Wikipédia.
 
 Source unique : l'article Wikipédia consacré aux sondages de la présidentielle
-française de 2027. Le script lit le wikitexte via l'API MediaWiki, ne parcourt
+française de 2027. Le script lit le HTML rendu par l'API MediaWiki, ne parcourt
 que la section « Sondages concernant le premier tour » et reconstruit le CSV
 complet depuis le 25 octobre 2022.
 
@@ -21,6 +21,7 @@ from collections import Counter
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from bs4 import BeautifulSoup
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -130,18 +131,25 @@ def normalize(value: str) -> str:
     return " ".join(value.split())
 
 
-def fetch_wikitext() -> tuple[str, int]:
-    """Récupère le wikitexte et l'identifiant de révision de Wikipédia."""
+def fetch_wikipedia_html() -> tuple[str, int]:
+    """Récupère le HTML rendu par MediaWiki et l'identifiant de révision.
+
+    Le HTML est préféré au wikitexte brut : le navigateur MediaWiki a déjà
+    interprété les modèles, liens, retours à la ligne et cellules fusionnées.
+    Le parseur HTML ci-dessous reconstruit ensuite explicitement la grille
+    logique des tableaux (rowspan/colspan).
+    """
     params = urlencode({
         "action": "parse",
         "page": WIKIPEDIA_PAGE,
-        "prop": "wikitext|revid",
+        "prop": "text|revid",
         "format": "json",
+        "formatversion": 2,
     })
     request = Request(
         f"{WIKIPEDIA_API}?{params}",
         headers={
-            "User-Agent": "Sondages2027-WikipediaImporter/1.0 (GitHub Actions)",
+            "User-Agent": "Sondages2027-WikipediaImporter/2.0 (GitHub Actions)",
             "Accept": "application/json",
         },
     )
@@ -152,17 +160,16 @@ def fetch_wikitext() -> tuple[str, int]:
     if not isinstance(parsed, dict):
         raise RuntimeError("L'API Wikipédia n'a pas renvoyé de bloc 'parse'.")
 
-    raw_wikitext = parsed.get("wikitext")
-    if isinstance(raw_wikitext, dict):
-        raw_wikitext = raw_wikitext.get("*")
-    if not isinstance(raw_wikitext, str) or not raw_wikitext.strip():
-        raise RuntimeError("Le wikitexte renvoyé par Wikipédia est vide ou illisible.")
+    rendered_html = parsed.get("text")
+    if isinstance(rendered_html, dict):
+        rendered_html = rendered_html.get("*")
+    if not isinstance(rendered_html, str) or not rendered_html.strip():
+        raise RuntimeError("Le HTML rendu par Wikipédia est vide ou illisible.")
 
     revision_id = parsed.get("revid")
     if not isinstance(revision_id, int):
         raise RuntimeError("L'API Wikipédia n'a pas fourni d'identifiant de révision valide.")
-    return raw_wikitext, revision_id
-
+    return rendered_html, revision_id
 
 def extract_first_tour_section(wikitext: str) -> str:
     """Isole strictement la section du premier tour, sans le second tour."""
@@ -485,7 +492,7 @@ def map_institute(value: str) -> str:
     key = normalize(name)
     if "harris" in key:
         return "Harris"
-    if "cluster 17" in key or key == "cluster17":
+    if "cluster 17" in key or "cluster17" in key:
         return "Cluster17"
     if "ipsos" in key:
         return "Ipsos"
@@ -992,30 +999,392 @@ def read_csv_headers() -> list[str]:
     return headers
 
 
-def parse_all_first_tour_polls(wikitext: str, headers: list[str], mapping: dict[str, dict[str, str]]):
-    section = extract_first_tour_section(wikitext)
-    raw_tables = list(iter_year_tables(section))
-    if not raw_tables:
-        raise RuntimeError("Aucun tableau annuel du premier tour n'a été trouvé.")
+def html_cell_text(cell) -> str:
+    """Extrait le texte visible d'une cellule HTML sans ses notes de référence."""
+    if cell is None:
+        return ""
+    fragment = BeautifulSoup(str(cell), "lxml")
+    for ignored in fragment.select("sup.reference, .mw-editsection, script, style"):
+        ignored.decompose()
+    value = fragment.get_text(" ", strip=True)
+    value = value.replace("\u00a0", " ").replace("\u202f", " ").replace("\u2009", " ")
+    return " ".join(value.split())
 
+
+def html_cell_values(cell) -> list[tuple[str, str | None]]:
+    """Extrait les scores et éventuels candidats alternatifs d'une cellule HTML."""
+    if cell is None:
+        return [("", None)]
+
+    inner_html = "".join(str(child) for child in cell.contents)
+    fragments = re.split(r"<hr\b[^>]*>", inner_html, flags=re.I)
+    results: list[tuple[str, str | None]] = []
+
+    for fragment in fragments:
+        parts = re.split(r"<br\b[^>]*>", fragment, maxsplit=1, flags=re.I)
+        score = html_cell_text(parts[0])
+        candidate = None
+
+        if len(parts) > 1:
+            candidate_soup = BeautifulSoup(parts[1], "lxml")
+            links = candidate_soup.find_all("a")
+            if links:
+                candidate = " ".join(links[0].get_text(" ", strip=True).split())
+            else:
+                plain = html_cell_text(candidate_soup)
+                if plain and len(plain) <= 60:
+                    candidate = plain
+
+        results.append((score, candidate))
+
+    return results or [("", None)]
+
+
+def expand_html_table(table):
+    """Reconstruit la grille d'un tableau HTML en respectant rowspan et colspan.
+
+    Chaque case contient (balise HTML, index de la ligne où la cellule commence).
+    Les cellules fusionnées sont donc présentes à toutes les positions qu'elles
+    occupent visuellement, sans perdre leur origine.
+    """
+    trs = [
+        tr for tr in table.find_all("tr")
+        if tr.find_parent("table") is table
+    ]
+    active: dict[int, tuple[object, int, int]] = {}
+    expanded: list[dict[int, tuple[object, int]]] = []
+
+    for row_index, tr in enumerate(trs):
+        grid: dict[int, tuple[object, int]] = {}
+        next_active: dict[int, tuple[object, int, int]] = {}
+
+        # Cellules commencées sur une ligne précédente.
+        for column, (cell, origin_row, remaining) in active.items():
+            grid[column] = (cell, origin_row)
+            if remaining > 1:
+                next_active[column] = (cell, origin_row, remaining - 1)
+
+        column = 0
+        for cell in tr.find_all(["th", "td"], recursive=False):
+            while column in grid:
+                column += 1
+
+            try:
+                colspan = max(1, int(cell.get("colspan", 1)))
+            except (TypeError, ValueError):
+                colspan = 1
+            try:
+                rowspan = max(1, int(cell.get("rowspan", 1)))
+            except (TypeError, ValueError):
+                rowspan = 1
+
+            for offset in range(colspan):
+                target = column + offset
+                grid[target] = (cell, row_index)
+                if rowspan > 1:
+                    next_active[target] = (cell, row_index, rowspan - 1)
+
+            column += colspan
+
+        expanded.append(grid)
+        active = next_active
+
+    return trs, expanded
+
+
+def html_header_kind(value: str) -> str:
+    key = normalize(value)
+    if key in {"sondeur", "institut", "institut de sondage"}:
+        return "institute"
+    if key in {"date", "dates", "periode", "période"}:
+        return "date"
+    if key.startswith("echantillon") or key.startswith("échantillon"):
+        return "sample"
+    return ""
+
+
+def find_html_table_header(rows, expanded):
+    """Trouve l'en-tête logique et les colonnes de candidats d'un tableau."""
+    choices = []
+
+    for row_index, tr in enumerate(rows):
+        direct_headers = tr.find_all("th", recursive=False)
+        if not direct_headers:
+            continue
+
+        grid = expanded[row_index]
+        fixed: dict[str, int] = {}
+        labels: dict[int, str] = {}
+
+        for column, (cell, _origin) in grid.items():
+            if getattr(cell, "name", None) != "th":
+                continue
+            label = html_cell_text(cell)
+            if not label:
+                continue
+            labels[column] = label
+            kind = html_header_kind(label)
+            if kind and kind not in fixed:
+                fixed[kind] = column
+
+        if not all(name in fixed for name in ("institute", "date", "sample")):
+            continue
+
+        candidate_columns = []
+        for column, label in sorted(labels.items()):
+            if column in fixed.values():
+                continue
+            if normalize(label) in {"vote blanc", "blanc", "suffrages exprimes", "suffrages exprimés"}:
+                continue
+            candidate_columns.append((column, label))
+
+        if candidate_columns:
+            choices.append((len(candidate_columns), row_index, fixed, candidate_columns))
+
+    if not choices:
+        return None
+
+    # Le dernier en-tête complet est généralement le plus précis. En cas
+    # d'égalité, il permet de privilégier le niveau inférieur des en-têtes.
+    _count, row_index, fixed, candidate_columns = max(
+        choices, key=lambda item: (item[0], item[1])
+    )
+    return row_index, fixed, candidate_columns
+
+
+def iter_first_tour_html_tables(rendered_html: str):
+    """Énumère les tableaux du premier tour avec l'année de leur sous-section."""
+    soup = BeautifulSoup(rendered_html, "lxml")
+    first_tour_heading = None
+
+    for heading in soup.find_all("h2"):
+        headline = heading.find(class_="mw-headline")
+        title = headline.get_text(" ", strip=True) if headline else heading.get_text(" ", strip=True)
+        if normalize(title) == "sondages concernant le premier tour":
+            first_tour_heading = heading
+            break
+
+    if first_tour_heading is None:
+        raise RuntimeError("La section Wikipédia du premier tour est introuvable.")
+
+    current_year: int | None = None
+    for element in first_tour_heading.find_all_next():
+        if element.name == "h2":
+            break
+
+        if element.name in {"h3", "h4", "h5"}:
+            headline = element.find(class_="mw-headline")
+            title = headline.get_text(" ", strip=True) if headline else element.get_text(" ", strip=True)
+            year_match = re.search(r"\bAnnée\s+(20\d{2})\b", title, flags=re.I)
+            if year_match:
+                current_year = int(year_match.group(1))
+            elif normalize(title) == "autres":
+                current_year = None
+
+        if element.name == "table" and element.find_parent("table") is None:
+            yield current_year, element
+
+
+def parse_html_table(
+    table,
+    default_year: int | None,
+    headers: list[str],
+    candidate_mapping: dict[str, dict[str, str]],
+    stats: Counter,
+    table_number: int,
+) -> tuple[list[dict[str, str]], bool]:
+    """Convertit un tableau HTML du premier tour en hypothèses au format CSV."""
+    trs, expanded = expand_html_table(table)
+    header = find_html_table_header(trs, expanded)
+    if header is None:
+        stats["tableaux_sans_en_tete_reconnu"] += 1
+        return [], False
+
+    header_row, fixed_columns, candidate_columns = header
+    institute_col = fixed_columns["institute"]
+    date_col = fixed_columns["date"]
+    sample_col = fixed_columns["sample"]
+    total_columns = max((max(row.keys()) + 1 for row in expanded if row), default=0)
+
+    output: list[dict[str, str]] = []
+    active_poll: dict | None = None
+    table_polls = 0
+
+    for row_index in range(header_row + 1, len(trs)):
+        tr = trs[row_index]
+        grid = expanded[row_index]
+        direct_cells = tr.find_all(["th", "td"], recursive=False)
+
+        # Les lignes éditoriales (annonces de candidature, retraits, etc.)
+        # occupent toute la largeur du tableau et ne sont pas des hypothèses.
+        if (
+            len(direct_cells) == 1
+            and max(1, int(direct_cells[0].get("colspan", 1) or 1)) >= max(3, total_columns - 1)
+        ):
+            active_poll = None
+            continue
+
+        date_entry = grid.get(date_col)
+        parsed_dates = None
+        starts_new_poll = False
+
+        if date_entry is not None:
+            date_cell, date_origin = date_entry
+            date_text = html_cell_text(date_cell)
+            parsed_dates = parse_wiki_date_range(date_text, default_year)
+            starts_new_poll = parsed_dates is not None and date_origin == row_index
+
+        if starts_new_poll:
+            date_cell, _ = date_entry
+            start_date, end_date = parsed_dates
+
+            sample_entry = grid.get(sample_col)
+            sample_text = html_cell_text(sample_entry[0]) if sample_entry else ""
+            sample = clean_sample(sample_text)
+            if not sample or int(sample) < 100:
+                stats["echantillons_illisibles"] += 1
+                raise RuntimeError(
+                    "Import annulé : échantillon introuvable ou invalide pour "
+                    f"le tableau {table_number}, date {html_cell_text(date_cell)!r} "
+                    f"(valeur lue : {sample_text!r}). Le CSV existant n'a pas été modifié."
+                )
+
+            institute_entry = grid.get(institute_col)
+            institute_text = html_cell_text(institute_entry[0]) if institute_entry else ""
+            institute = map_institute(institute_text or "Institut inconnu")
+
+            if active_poll is not None and active_poll["hypotheses"] == 0:
+                raise RuntimeError(
+                    "Import annulé : aucune hypothèse exploitable pour "
+                    f"{active_poll['institute']} / "
+                    f"{format_french_date_range(active_poll['start'], active_poll['end'])}. "
+                    "Le CSV existant n'a pas été modifié."
+                )
+
+            active_poll = {
+                "institute": institute,
+                "start": start_date,
+                "end": end_date,
+                "sample": sample,
+                "hypotheses": 0,
+            }
+            table_polls += 1
+            stats["sondages_lus"] += 1
+
+        if active_poll is None:
+            continue
+
+        context = (
+            f"{active_poll['institute']} / "
+            f"{format_french_date_range(active_poll['start'], active_poll['end'])} / "
+            f"échantillon {active_poll['sample']}"
+        )
+        scores: dict[str, str] = {}
+
+        for column, header_name in candidate_columns:
+            cell_entry = grid.get(column)
+            if cell_entry is None:
+                continue
+            cell = cell_entry[0]
+            if getattr(cell, "name", None) != "td":
+                continue
+
+            for raw_score, substituted_candidate in html_cell_values(cell):
+                candidate_name = substituted_candidate or header_name
+                if "vote blanc" in normalize(candidate_name):
+                    continue
+
+                score, was_censored = normalize_score(raw_score)
+                if was_censored:
+                    stats["scores_censures_convertis_en_zero"] += 1
+                if not score:
+                    continue
+
+                try:
+                    numeric_score = Decimal(score.replace(",", "."))
+                except InvalidOperation as exc:
+                    raise RuntimeError(
+                        f"Score non numérique après normalisation ({context}, {candidate_name}): {score!r}"
+                    ) from exc
+                if numeric_score < 0 or numeric_score > Decimal("100"):
+                    raise RuntimeError(
+                        "Import annulé : score candidat hors de l'intervalle 0–100. "
+                        f"{context}, candidat {candidate_name!r}, score {score!r}. "
+                        "Le CSV existant n'a pas été modifié."
+                    )
+
+                candidate_column = map_candidate(candidate_name, headers, candidate_mapping)
+                if candidate_column:
+                    scores[candidate_column] = score
+
+        if scores:
+            row = {
+                "Année": str(active_poll["end"].year),
+                "Date": format_french_date_range(active_poll["start"], active_poll["end"]),
+                "Sondeur": active_poll["institute"],
+                "Échantillon": active_poll["sample"],
+            }
+            row.update(scores)
+            output.append(row)
+            active_poll["hypotheses"] += 1
+            stats["lignes_hypotheses_lues"] += 1
+        else:
+            stats["hypotheses_sans_score"] += 1
+
+    if active_poll is not None and active_poll["hypotheses"] == 0:
+        raise RuntimeError(
+            "Import annulé : aucune hypothèse exploitable pour "
+            f"{active_poll['institute']} / "
+            f"{format_french_date_range(active_poll['start'], active_poll['end'])}. "
+            "Le CSV existant n'a pas été modifié."
+        )
+
+    if table_polls == 0:
+        raise RuntimeError(
+            f"Tableau du premier tour reconnu (n° {table_number}) mais aucun sondage n'a été lu. "
+            "Le format HTML de Wikipédia a peut-être changé."
+        )
+
+    stats["tableaux_reconnus"] += 1
+    return output, True
+
+
+def parse_all_first_tour_polls(
+    rendered_html: str,
+    headers: list[str],
+    mapping: dict[str, dict[str, str]],
+):
+    """Extrait toutes les hypothèses des tableaux HTML du premier tour."""
     stats: Counter = Counter()
     records: list[dict[str, str]] = []
-    for year, table in raw_tables:
-        parsed = parse_wiki_table(table, year, stats, headers, mapping)
+    recognized_tables = 0
+    inspected_tables = 0
+
+    for table_number, (year, table) in enumerate(iter_first_tour_html_tables(rendered_html), start=1):
+        inspected_tables += 1
+        parsed, recognized = parse_html_table(
+            table, year, headers, mapping, stats, table_number
+        )
+        if not recognized:
+            continue
+        recognized_tables += 1
+        records.extend(parsed)
         for row in parsed:
             for candidate in list(row.keys())[4:]:
                 if candidate not in headers:
                     headers.append(candidate)
-            records.append(row)
+
+    if recognized_tables == 0:
+        raise RuntimeError(
+            "Aucun tableau de sondages du premier tour n'a été reconnu dans le HTML Wikipédia."
+        )
 
     # Compléter toutes les lignes avec toutes les colonnes candidates présentes.
     for row in records:
         for column in headers:
             row.setdefault(column, "")
 
-    # Une même hypothèse peut être répétée dans une table spéciale. On supprime
-    # uniquement les doublons strictement identiques, jamais les configurations
-    # différentes d'un même sondage.
+    # Suppression des seuls doublons parfaitement identiques.
     unique: dict[tuple, dict[str, str]] = {}
     for row in records:
         score_signature = tuple((column, row.get(column, "")) for column in headers[4:])
@@ -1031,7 +1400,6 @@ def parse_all_first_tour_polls(wikitext: str, headers: list[str], mapping: dict[
         row["Sondeur"],
     ))
 
-    # Contrôles bloquants : éviter d'écraser le CSV par une extraction partielle.
     starts = []
     years = set()
     for row in result:
@@ -1042,7 +1410,8 @@ def parse_all_first_tour_polls(wikitext: str, headers: list[str], mapping: dict[
 
     if len(result) < 100:
         raise RuntimeError(
-            f"Extraction anormalement petite : {len(result)} hypothèses trouvées (minimum de sécurité : 100)."
+            f"Extraction anormalement petite : {len(result)} hypothèses trouvées "
+            "(minimum de sécurité : 100). Le CSV existant n'a pas été modifié."
         )
     if not starts or min(starts) != EARLIEST_EXPECTED_DATE:
         earliest = min(starts).isoformat() if starts else "aucune date"
@@ -1055,10 +1424,27 @@ def parse_all_first_tour_polls(wikitext: str, headers: list[str], mapping: dict[
         raise RuntimeError(
             "Il manque des années dans l'extraction Wikipédia : "
             + ", ".join(map(str, sorted(missing_years)))
+            + ". Le CSV n'a pas été modifié."
         )
 
-    return result, stats, raw_tables
+    # Tests de non-régression sur les deux sondages dont l'absence/la date
+    # erronée avaient été signalées. Ils évitent qu'une extraction partielle
+    # soit publiée silencieusement à l'avenir.
+    required_polls = {
+        ("Cluster17", "2-5 avril 2024"),
+        ("Harris", "1-4 septembre 2023"),
+    }
+    found_polls = {(row["Sondeur"], row["Date"]) for row in result}
+    missing_polls = required_polls - found_polls
+    if missing_polls:
+        details = "; ".join(f"{institute} / {poll_date}" for institute, poll_date in sorted(missing_polls))
+        raise RuntimeError(
+            "Import annulé : sondage(s) historique(s) attendu(s) absent(s) : "
+            + details
+            + ". Vérifie la structure des tableaux Wikipédia. Le CSV existant n'a pas été modifié."
+        )
 
+    return result, stats, [None] * recognized_tables
 
 def parse_csv_date_end(label: str, year: int) -> date | None:
     parsed = parse_wiki_date_range(label, year)
@@ -1105,13 +1491,13 @@ def write_csv(headers: list[str], rows: list[dict[str, str]]) -> None:
 
 
 def main() -> int:
-    print("Récupération du wikitexte Wikipédia...")
-    wikitext, revision_id = fetch_wikitext()
+    print("Récupération du HTML Wikipédia...")
+    rendered_html, revision_id = fetch_wikipedia_html()
     print(f"Révision Wikipédia : {revision_id}")
 
     headers = read_csv_headers()
     candidate_mapping = load_candidate_mapping()
-    rows, stats, tables = parse_all_first_tour_polls(wikitext, headers, candidate_mapping)
+    rows, stats, tables = parse_all_first_tour_polls(rendered_html, headers, candidate_mapping)
 
     if not rows:
         raise RuntimeError("Aucune hypothèse du premier tour exploitable : CSV inchangé.")
@@ -1123,7 +1509,7 @@ def main() -> int:
     years = sorted({int(row["Année"]) for row in rows})
     print("\n=== BILAN DE L'IMPORT WIKIPÉDIA ===")
     print(f"Révision Wikipédia utilisée : {revision_id}")
-    print(f"Tableaux du premier tour examinés : {len(tables)}")
+    print(f"Tableaux du premier tour reconnus : {len(tables)}")
     print(f"Hypothèses du premier tour écrites : {len(rows)}")
     print(f"Période : {rows[0]['Date']} → {rows[-1]['Date']}")
     print(f"Années présentes : {', '.join(map(str, years))}")
