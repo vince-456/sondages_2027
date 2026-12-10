@@ -562,6 +562,40 @@ def is_numeric_sample(content: str) -> bool:
     return bool(clean_sample(content))
 
 
+def find_sample_cell_index(
+    row_cells: list[tuple[str, str]],
+    date_index: int,
+) -> int | None:
+    """Repère la cellule d'échantillon sans supposer qu'elle suit Date.
+
+    Certains tableaux Wikipédia ont une cellule supplémentaire ou une
+    disposition particulière entre Date et Échantillon. On identifie donc
+    l'échantillon par sa valeur : un effectif de sondage est un entier
+    supérieur à 100, alors qu'un score candidat ne peut pas dépasser 100.
+    La cellule peut être située avant ou après la Date dans le wikitexte.
+    """
+    candidates: list[tuple[int, int]] = []
+    for index, (_, content) in enumerate(row_cells):
+        if index == date_index:
+            continue
+        raw = clean_sample(content)
+        if not raw:
+            continue
+        try:
+            value = int(raw)
+        except ValueError:
+            continue
+        if 100 < value <= 1_000_000:
+            # En cas de plusieurs nombres possibles, choisir celui le plus
+            # proche de la cellule Date : c'est normalement la colonne N.
+            candidates.append((abs(index - date_index), index))
+
+    if not candidates:
+        return None
+    candidates.sort()
+    return candidates[0][1]
+
+
 def parse_candidate_row(
     cells: list[tuple[str, str]],
     candidate_columns: list[str],
@@ -694,8 +728,17 @@ def parse_wiki_table(
                 continue
 
             date_attributes, date_content = row_cells[date_index]
-            sample_attributes, sample_content = row_cells[date_index + 1]
             parsed_dates = parse_wiki_date_range(date_content, default_year)
+            sample_index = find_sample_cell_index(row_cells, date_index)
+            if sample_index is None:
+                # Ne jamais prendre un score candidat (par ex. 14) pour
+                # l'échantillon. Sans effectif identifiable, on bloque ce
+                # groupe au lieu de décaler les colonnes et d'importer 2 525
+                # comme un score.
+                stats["echantillons_illisibles"] += 1
+                active_poll = None
+                continue
+            sample_attributes, sample_content = row_cells[sample_index]
             sample = clean_sample(sample_content)
             if parsed_dates is None:
                 stats["dates_illisibles"] += 1
@@ -732,7 +775,13 @@ def parse_wiki_table(
                 "sample_remaining": max(0, rowspan_of(sample_attributes) - 1),
             }
             stats["sondages_lus"] += 1
-            candidate_cells = row_cells[date_index + 2:]
+            # Toutes les cellules après Date sont candidates, à l'exception
+            # de la cellule d'échantillon identifiée par son effectif. Cela
+            # gère aussi les tables où une cellule de score apparaît avant N.
+            candidate_cells = [
+                cell for index, cell in enumerate(row_cells)
+                if index > date_index and index != sample_index
+            ]
         elif active_poll and active_poll["remaining"] > 0:
             # Les lignes suivantes d'une même hypothèse n'ont plus Date ni
             # Échantillon lorsque ces cellules ont rowspan. On suit aussi le
