@@ -394,7 +394,7 @@
       }
 
       #sideDrawer[aria-expanded="false"] .drawer-content {
-        display: none;
+        display: block;
       }
 
       #toggleDrawerBtn {
@@ -437,6 +437,7 @@
 
       #sideDrawer .drawer-content {
         display: block;
+        box-sizing: border-box;
         width: 100%;
         max-height: calc(100dvh - 6rem);
         overflow-x: hidden;
@@ -445,11 +446,21 @@
         pointer-events: none;
         box-shadow: 0 12px 36px rgb(15 23 42 / 18%);
         transform-origin: right center;
-        transform: translateX(calc(100% + 2.2rem));
-        opacity: 0;
+        will-change: transform, opacity;
         transition:
-          opacity 220ms ease,
-          transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+          opacity 260ms ease,
+          transform 440ms cubic-bezier(0.22, 1, 0.36, 1),
+          max-height 440ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      #sideDrawer[aria-expanded="false"] .drawer-content {
+        display: block;
+        max-height: calc(100dvh - 6rem);
+        border-width: 1px;
+        opacity: 0;
+        transform: translate3d(calc(100% + 2.2rem), 0, 0);
+        pointer-events: none;
+        overflow: hidden;
       }
 
       #sideDrawer[aria-expanded="true"] {
@@ -457,11 +468,12 @@
       }
 
       #sideDrawer[aria-expanded="true"] .drawer-content {
+        display: block;
         max-height: calc(100dvh - 6rem);
         overflow-x: hidden;
         overflow-y: auto;
         opacity: 1;
-        transform: translateX(0);
+        transform: translate3d(0, 0, 0);
         pointer-events: auto;
       }
 
@@ -478,6 +490,7 @@
         transform: none;
         pointer-events: auto;
         transition:
+          left 440ms cubic-bezier(0.22, 1, 0.36, 1),
           background-color 180ms ease,
           color 180ms ease,
           box-shadow 220ms ease;
@@ -486,8 +499,8 @@
       /* Fermé : languette à l'extrémité droite de l'écran, sans retrait. */
       #sideDrawer[aria-expanded="false"] #toggleDrawerBtn {
         top: 1.75rem;
-        left: auto;
-        right: 0;
+        left: calc(100% - 2.2rem);
+        right: auto;
         width: 2.2rem;
         height: 4.25rem;
         transform: none;
@@ -531,8 +544,8 @@
 
       html:not(.drawer-layout-ready) #sideDrawer #toggleDrawerBtn {
         top: 1.75rem;
-        left: auto;
-        right: 0;
+        left: 0;
+        right: auto;
         width: 2.2rem;
         height: 4.25rem;
         transform: none;
@@ -3936,12 +3949,6 @@ const FUSION_PRESETS = [
         hoverPopover.classList.add("hidden");
       };
 
-      const resetPinchPreview = () => {
-        svgEl.style.transform = "";
-        svgEl.style.transformOrigin = "";
-        svgEl.style.transition = "";
-      };
-
       const getTouchAt = (touches, identifier) =>
         Array.from(touches).find((touch) => touch.identifier === identifier) || null;
 
@@ -4024,12 +4031,9 @@ const FUSION_PRESETS = [
           if (!first || !second) return;
 
           mobilePinch.currentDistance = Math.max(1, getTouchDistance(first, second));
-          // L'aperçu étire uniquement l'axe horizontal ; la nouvelle plage de dates
-          // est ensuite recalculée et dessinée proprement au relâchement.
-          const previewScale = Math.max(0.25, Math.min(4,
-            mobilePinch.currentDistance / mobilePinch.initialDistance
-          ));
-          svgEl.style.transform = "scaleX(" + previewScale.toFixed(4) + ")";
+          // Aucune transformation CSS sur le SVG pendant le geste :
+          // le pincement ne déforme jamais les axes, les libellés ou les infobulles.
+          // La vraie échelle temporelle est appliquée une seule fois au relâchement.
           return;
         }
 
@@ -4109,7 +4113,6 @@ const FUSION_PRESETS = [
 
           mobilePinch = null;
           mobileSingleGesture = null;
-          resetPinchPreview();
           clearMobileTooltip();
 
           if (event.type === "touchend") {
@@ -4118,8 +4121,6 @@ const FUSION_PRESETS = [
             const anchorTs = pinch.baseStartTs + pinch.anchorRatio * pinch.baseSpanMs;
             const nextStartTs = anchorTs - pinch.anchorRatio * nextSpan;
             applyDateWindow(nextStartTs, nextStartTs + nextSpan);
-          } else {
-            renderAll();
           }
           rememberTouches(event.touches);
           return;
