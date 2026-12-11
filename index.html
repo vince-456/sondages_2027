@@ -453,6 +453,7 @@
 
       #sideDrawer[aria-expanded="true"] .drawer-content {
         max-height: calc(100dvh - 6rem);
+        overflow-x: hidden;
         overflow-y: auto;
         opacity: 1;
         transform: translateX(0);
@@ -526,7 +527,8 @@
 
       /* Mobile: noms de candidats sur leur ligne, curseur de report en dessous.
          Le curseur n'est plus superposé au texte du candidat. */
-      #candidatesListContainer .candidate-option-row {
+      #candidatesListContainer .candidate-option-row,
+      .fusion-candidate-row {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
         align-items: stretch;
@@ -534,29 +536,36 @@
         padding: 0.35rem 0.2rem;
       }
 
-      #candidatesListContainer .cand-row-btn {
+      #candidatesListContainer .cand-row-btn,
+      .fusion-candidate-row .fusion-candidate-btn {
         width: 100%;
         min-width: 0;
         padding: 0.5rem 0.4rem;
       }
 
-      #candidatesListContainer .cand-row-btn > span:first-child {
+      #candidatesListContainer .cand-row-btn > span:first-child,
+      .fusion-candidate-row .fusion-candidate-btn > span:first-child {
         flex: 1;
         min-width: 0;
       }
 
-      #candidatesListContainer .cand-row-btn > span:first-child > span:nth-child(2) {
+      #candidatesListContainer .cand-row-btn > span:first-child > span:nth-child(2),
+      .fusion-candidate-row .fusion-candidate-btn > span:first-child > span:nth-child(2) {
         white-space: normal;
         overflow: visible;
         text-overflow: clip;
         overflow-wrap: anywhere;
       }
 
-      #candidatesListContainer .cand-row-btn > span:first-child > span:nth-child(3) {
+      #candidatesListContainer .cand-row-btn > span:first-child > span:nth-child(3),
+      .fusion-candidate-row .fusion-candidate-btn > span:first-child > span:nth-child(3),
+      #candidatesListContainer .cand-row-btn > span:nth-child(2),
+      .fusion-candidate-row .fusion-candidate-btn > span:nth-child(2) {
         display: none;
       }
 
-      #candidatesListContainer .report-control-wide {
+      #candidatesListContainer .report-control-wide,
+      .fusion-candidate-row .report-control-wide {
         position: static;
         display: grid;
         grid-template-columns: auto minmax(0, 1fr) auto;
@@ -570,7 +579,8 @@
         pointer-events: auto;
       }
 
-      #candidatesListContainer .report-control-wide input {
+      #candidatesListContainer .report-control-wide input,
+      .fusion-candidate-row .report-control-wide input {
         width: 100%;
         min-width: 0;
         max-width: none;
@@ -608,6 +618,29 @@
         width: 100%;
       }
 
+      /* Même grille compacte pour « Sélection rapide » à l'intérieur d'une fusion. */
+      .fusion-body [id$="-quick-body"] .drawer-accordion-inner > div > div {
+        display: grid;
+        grid-template-columns: auto 4rem minmax(0, 1fr);
+        align-items: center;
+        gap: 0.5rem;
+        width: 100%;
+      }
+
+      .fusion-body [id$="-quick-body"] input[data-fusion-topn-input] {
+        width: 4rem;
+      }
+
+      .fusion-body [id$="-quick-body"] select[data-fusion-topn-mode] {
+        width: 100%;
+        min-width: 0;
+      }
+
+      .fusion-body [id$="-quick-body"] button[data-fusion-apply-topn] {
+        grid-column: 1 / -1;
+        width: 100%;
+      }
+
       /* Mobile: graphique plus grand, défilement horizontal naturel.
          Le zoom temporel lui-même se fait au pincement de deux doigts. */
       #evolutionChartWrapper {
@@ -616,11 +649,22 @@
         -webkit-overflow-scrolling: touch;
         overscroll-behavior-x: contain;
         touch-action: pan-x pan-y;
-        scrollbar-width: none;
+        scrollbar-width: thin;
+        scrollbar-color: #94a3b8 #e2e8f0;
       }
 
       #evolutionChartWrapper::-webkit-scrollbar {
-        display: none;
+        height: 6px;
+      }
+
+      #evolutionChartWrapper::-webkit-scrollbar-track {
+        background: #e2e8f0;
+        border-radius: 9999px;
+      }
+
+      #evolutionChartWrapper::-webkit-scrollbar-thumb {
+        background: #94a3b8;
+        border-radius: 9999px;
       }
 
       #evolutionSvg {
