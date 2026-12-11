@@ -3046,12 +3046,12 @@ const FUSION_PRESETS = [
                 const isTopCandidate = !r.isFusion && topCandidatesBySurvey[columnIndex]?.includes(r.id);
                 const cellStyle = isTopCandidate ? ` style="${getTopCandidateCellStyle(r.color)}"` : "";
                 const textClass = isTopCandidate ? "text-white" : "text-slate-900";
-                return `<td class="py-1 px-1.5 text-right font-mono font-bold ${textClass}"${cellStyle}>${typeof v === "number" ? v.toFixed(1) + "%" : "—"}</td>`;
+                return `<td class="py-1 px-1.5 text-right font-sans tabular-nums font-semibold ${textClass}"${cellStyle}>${typeof v === "number" ? v.toFixed(1) + "%" : "—"}</td>`;
               })
               .join("");
             const smCell =
               appState.smoothingPct > 0
-                ? `<td class="py-1 px-1.5 text-right font-mono text-slate-500">${r.smoothedVal !== null ? r.smoothedVal.toFixed(1) + "%" : "—"}</td>`
+                ? `<td class="py-1 px-1.5 text-right font-sans tabular-nums text-slate-500">${r.smoothedVal !== null ? r.smoothedVal.toFixed(1) + "%" : "—"}</td>`
                 : "";
             return `
               <tr class="border-t border-slate-100">
@@ -3334,7 +3334,7 @@ const FUSION_PRESETS = [
               const isTopCandidate = !series.isFusion && topCandidateIds.includes(series.id);
               const cellStyle = isTopCandidate ? ` style="${getTopCandidateCellStyle(series.color)}"` : "";
               const textClass = isTopCandidate ? "text-white" : "text-slate-800";
-              return `<td class="py-1.5 px-3 font-mono whitespace-nowrap ${textClass}"${cellStyle}>${
+              return `<td class="py-1.5 px-3 font-sans tabular-nums font-semibold whitespace-nowrap ${textClass}"${cellStyle}>${
                 typeof val === "number" ? val.toFixed(1) + "%" : "—"
               }</td>`;
             })
@@ -3344,7 +3344,7 @@ const FUSION_PRESETS = [
             <tr class="hover:bg-slate-50/70">
               <td class="py-1.5 px-3 text-[11px] font-normal text-slate-700 whitespace-nowrap">${row.dateLabel || row.date}</td>
               <td class="py-1.5 px-3 font-medium text-slate-800 whitespace-nowrap">${row.sondeur}</td>
-              <td class="py-1.5 px-3 font-mono text-slate-500 whitespace-nowrap">${row.sample ?? "—"}</td>
+              <td class="py-1.5 px-3 font-sans tabular-nums text-slate-500 whitespace-nowrap">${row.sample ?? "—"}</td>
               ${cellsHtml}
             </tr>
           `;
