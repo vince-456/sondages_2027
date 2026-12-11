@@ -2323,8 +2323,10 @@ const FUSION_PRESETS = [
       const toggle = document.getElementById("toggleDrawerBtn");
       const workspace = document.getElementById("workspaceGrid");
       const backdrop = document.getElementById("drawerBackdrop");
+      const drawerContent = drawer?.querySelector(".drawer-content");
       if (!drawer || !toggle || !workspace) return;
       const isMobile = window.matchMedia("(max-width: 1279px)").matches;
+      if (drawerContent) drawerContent.inert = isMobile && !appState.drawerVisible;
       drawer.setAttribute("aria-expanded", String(appState.drawerVisible));
       toggle.setAttribute("aria-expanded", String(appState.drawerVisible));
       const toggleLabel = appState.drawerVisible ? "Replier le panneau latéral" : "Afficher le panneau latéral";
