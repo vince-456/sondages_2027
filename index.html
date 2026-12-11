@@ -1406,6 +1406,8 @@
     // Calcule les couleurs d'une vague selon les comparaisons réellement possibles.
     // Deux entités ne sont comparables que si elles ont un score calculable dans au moins
     // un même scénario. Leur classement utilise ensuite leur moyenne (ou min/max) de vague.
+    // Classe la vague selon ses moyennes, puis relie les meilleurs candidats
+    // lorsqu’ils n’ont pas tous été présents ensemble dans un même scénario.
     function getWaveTopCandidateIds(waves, rankingEntities) {
       const validWaves = (Array.isArray(waves) ? waves : []).filter(
         (wave) => wave && Array.isArray(wave.scenarios)
@@ -1428,6 +1430,7 @@
           : (candidate) => wave[scoreField]?.[candidate]
       });
 
+      // Détecte les paires ayant partagé au moins un scénario.
       const cooccurringIdsByEntity = new Map(
         rankingEntities.map((entity) => [entity.id, new Set()])
       );
@@ -1454,7 +1457,7 @@
         });
       });
 
-      // Les scores utilisés ici sont exactement ceux affichés dans les cellules de la vague.
+      // Reprend les mêmes moyennes/minimums/maximums que les valeurs de la vague affichées.
       const waveAverageById = new Map();
       rankingEntities.forEach((entity) => {
         const values = validWaves
@@ -1468,25 +1471,138 @@
         );
       });
 
-      // Chaque entité est classée uniquement face à elle-même et à ses comparateurs directs.
-      rankingEntities.forEach((entity) => {
-        const comparableIds = new Set([
-          entity.id,
-          ...(cooccurringIdsByEntity.get(entity.id) || [])
-        ]);
-        const rankingValues = Array.from(comparableIds)
-          .map((id) => ({ id, val: waveAverageById.get(id) }))
-          .filter(({ val }) => typeof val === "number" && Number.isFinite(val));
+      // Les deux meilleurs scores moyens sont prioritaires. Tous les ex æquo
+      // à la deuxième place sont conservés.
+      const globalRanking = rankingEntities.map((entity) => ({
+        id: entity.id,
+        val: waveAverageById.get(entity.id)
+      }));
+      const leadingIds = getTopTwoIds(globalRanking);
+      leadingIds.forEach((id) => highlightedIds.add(id));
+      if (highlightedIds.size <= 1) return highlightedIds;
 
-        if (rankingValues.length < 2) return;
-        if (getTopTwoIds(rankingValues).has(entity.id)) {
-          highlightedIds.add(entity.id);
+      // Renvoie les groupes de candidats déjà reliés entre eux par des scénarios communs.
+      const getHighlightedComponents = () => {
+        const remaining = new Set(highlightedIds);
+        const components = [];
+        while (remaining.size > 0) {
+          const firstId = remaining.values().next().value;
+          const component = new Set([firstId]);
+          const queue = [firstId];
+          remaining.delete(firstId);
+
+          for (let index = 0; index < queue.length; index += 1) {
+            const currentId = queue[index];
+            (cooccurringIdsByEntity.get(currentId) || new Set()).forEach((otherId) => {
+              if (remaining.has(otherId)) {
+                remaining.delete(otherId);
+                component.add(otherId);
+                queue.push(otherId);
+              }
+            });
+          }
+          components.push(component);
         }
-      });
+        return components;
+      };
+
+      // Si les meilleurs ne sont pas reliés, on ajoute le meilleur candidat
+      // commun à au moins deux groupes : celui qui a la meilleure moyenne de vague.
+      // On répète si plusieurs groupes ex æquo doivent être reliés.
+      let components = getHighlightedComponents();
+      let safetyCounter = 0;
+      while (components.length > 1 && safetyCounter < rankingEntities.length) {
+        safetyCounter += 1;
+        const bridgeCandidates = rankingEntities
+          .filter((entity) => !highlightedIds.has(entity.id))
+          .map((entity, order) => {
+            const neighbors = cooccurringIdsByEntity.get(entity.id) || new Set();
+            const connectedComponentCount = components.filter((component) =>
+              Array.from(component).some((id) => neighbors.has(id))
+            ).length;
+            return {
+              id: entity.id,
+              val: waveAverageById.get(entity.id),
+              connectedComponentCount,
+              order
+            };
+          })
+          .filter(({ val, connectedComponentCount }) =>
+            typeof val === "number" && Number.isFinite(val) && connectedComponentCount >= 2
+          )
+          .sort((a, b) => b.val - a.val || a.order - b.order);
+
+        if (bridgeCandidates.length > 0) {
+          highlightedIds.add(bridgeCandidates[0].id);
+          components = getHighlightedComponents();
+          continue;
+        }
+
+        // Cas de secours : s’il n’existe pas de candidat directement commun,
+        // on cherche le plus court chemin de scénarios communs entre deux groupes.
+        let bestPath = null;
+        for (let firstIndex = 0; firstIndex < components.length; firstIndex += 1) {
+          for (let secondIndex = firstIndex + 1; secondIndex < components.length; secondIndex += 1) {
+            const targetComponent = components[secondIndex];
+            for (const startId of components[firstIndex]) {
+              const queue = [startId];
+              const previous = new Map([[startId, null]]);
+              let targetId = null;
+
+              for (let queueIndex = 0; queueIndex < queue.length && targetId === null; queueIndex += 1) {
+                const currentId = queue[queueIndex];
+                for (const nextId of (cooccurringIdsByEntity.get(currentId) || new Set())) {
+                  if (previous.has(nextId)) continue;
+                  previous.set(nextId, currentId);
+                  if (targetComponent.has(nextId)) {
+                    targetId = nextId;
+                    break;
+                  }
+                  queue.push(nextId);
+                }
+              }
+
+              if (targetId === null) continue;
+              const path = [];
+              for (let currentId = targetId; currentId !== null; currentId = previous.get(currentId)) {
+                path.unshift(currentId);
+              }
+              const intermediateIds = path.slice(1, -1).filter((id) => !highlightedIds.has(id));
+              const pathScore = intermediateIds.reduce(
+                (sum, id) => sum + (waveAverageById.get(id) ?? 0),
+                0
+              );
+              if (intermediateIds.length === 0) continue;
+              if (
+                !bestPath ||
+                intermediateIds.length < bestPath.ids.length ||
+                (intermediateIds.length === bestPath.ids.length && pathScore > bestPath.score)
+              ) {
+                bestPath = { ids: intermediateIds, score: pathScore };
+              }
+            }
+          }
+        }
+
+        if (bestPath) {
+          bestPath.ids.forEach((id) => highlightedIds.add(id));
+          components = getHighlightedComponents();
+          continue;
+        }
+
+        // Si les groupes ne sont reliés par aucun scénario, on ne conserve que
+        // le groupe contenant le meilleur score : on ne crée jamais deux couleurs isolées.
+        const bestLeader = globalRanking
+          .filter(({ id, val }) => leadingIds.has(id) && typeof val === "number" && Number.isFinite(val))
+          .sort((a, b) => b.val - a.val)[0];
+        const mainComponent = components.find((component) => component.has(bestLeader?.id)) || components[0];
+        highlightedIds.clear();
+        mainComponent.forEach((id) => highlightedIds.add(id));
+        break;
+      }
 
       return highlightedIds;
     }
-
     const SERIES_COLORS = [
       "#1d4ed8", "#dc2626", "#059669", "#d97706", "#7c3aed",
       "#0891b2", "#db2777", "#4f46e5", "#65a30d", "#ea580c",
