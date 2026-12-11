@@ -3344,10 +3344,6 @@ const FUSION_PRESETS = [
                 getFusionReportPct(s)
               );
             }
-            const rankingValues = rankingEntities.map((entity) => ({
-              id: entity.id,
-              val: getRankingEntityValue(entity, row)
-            }));
             return { series: s, val };
           });
           const topIds = getTopTwoIds(
