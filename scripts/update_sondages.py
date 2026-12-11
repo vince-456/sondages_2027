@@ -990,6 +990,143 @@ def parse_csv_date_end(label: str, year: int) -> date | None:
     return parsed[1] if parsed else None
 
 
+CHART_DATA_PAGE = "Data:Poll_list_for_2027_French_presidential_election_(First_round).tab"
+CHART_FIELD_TO_CSV_HEADER = {
+    "ArthaudLO": "Arthaud",
+    "PoutouNPAA": "Poutou",
+    "MlenchonLFI": "Mélenchon",
+    "RousselPCF": "Roussel",
+    "RuffinD": "Ruffin",
+    "TondelierLE": "Tondelier",
+    "FaurePS": "Faure",
+    "HollandePS": "Hollande",
+    "GlucksmannPP": "Glucksmann",
+    "AttalRE": "Attal",
+    "DarmaninDVC": "Darmanin",
+    "LecornuRE": "Lecornu",
+    "PhilippeHOR": "Philippe",
+    "VillepinLFH": "Villepin",
+    "RetailleauLR": "Retailleau",
+    "LisnardNE": "Lisnard",
+    "WauquiezLR": "Wauquiez",
+    "DupontAignanDLF": "Dupont-Aignan",
+    "BardellaRN": "Bardella",
+    "LePenRN": "Le Pen",
+    "KnafoREC": "Knafo",
+    "ZemmourREC": "Zemmour",
+    "BertrandNF": "Bertrand",
+    "VilliersDSV": "Villiers",
+    "BayrouMoDem": "Bayrou",
+    "LeMaireRE": "Le Maire",
+    "BouamranePS": "Bouamrane",
+    "RoyalPS": "Royal",
+    "BonnalSE": "Bonnal",
+    "LassalleRES": "Lassalle",
+    "RousseauLE": "Rousseau",
+    "BarnierLR": "Barnier",
+    "GuedjPS": "Guedj",
+    "MaurelGRS": "Maurel",
+    "PolonyDIV": "Polony",
+    "LagardeDVD": "Lagarde",
+    "RinerDIV": "Riner",
+    "AsselineauUPR": "Asselineau",
+}
+
+
+def fetch_chart_dataset() -> tuple[list[str], list]:
+    """Récupère les lignes dans l'ordre exact utilisé par le SVG de Wikimedia Commons."""
+    params = urlencode({
+        "action": "query",
+        "prop": "revisions",
+        "titles": CHART_DATA_PAGE,
+        "rvslots": "main",
+        "rvprop": "content",
+        "format": "json",
+        "formatversion": 2,
+    })
+    request = Request(
+        f"https://commons.wikimedia.org/w/api.php?{params}",
+        headers={
+            "User-Agent": "Sondages2027-ChartOrder/1.0 (GitHub Actions)",
+            "Accept": "application/json",
+        },
+    )
+    with urlopen(request, timeout=60) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+
+    pages = payload.get("query", {}).get("pages", [])
+    if not pages or not pages[0].get("revisions"):
+        raise RuntimeError("Impossible de récupérer le tableau de données du graphique Wikipédia.")
+    revision = pages[0]["revisions"][0]
+    content = revision.get("slots", {}).get("main", {}).get("content") or revision.get("*")
+    if not content:
+        raise RuntimeError("Le contenu JSON du tableau de données Wikipédia est vide.")
+    dataset = json.loads(content)
+    fields = [field["name"] for field in dataset["schema"]["fields"]]
+    data_rows = dataset["data"]
+    if not fields or not data_rows:
+        raise RuntimeError("Le tableau de données du graphique Wikipédia est vide ou invalide.")
+    return fields, data_rows
+
+
+def chart_row_signature(row: dict[str, str], headers: list[str], chart_fields: list[str]) -> tuple:
+    """Construit une signature date + scores, limitée aux candidats du graphique."""
+    header_set = set(headers)
+    scores = []
+    for field in chart_fields:
+        csv_header = CHART_FIELD_TO_CSV_HEADER.get(field)
+        if not csv_header or csv_header not in header_set:
+            continue
+        raw = str(row.get(csv_header, "") or "").strip().replace(",", ".")
+        if not raw:
+            scores.append("")
+            continue
+        try:
+            scores.append(format(Decimal(raw).normalize(), "f"))
+        except InvalidOperation:
+            scores.append(raw)
+    end_date = parse_csv_date_end(row["Date"], int(row["Année"]))
+    return (end_date.isoformat() if end_date else "", tuple(scores))
+
+
+def diagnose_chart_order(rows: list[dict[str, str]], headers: list[str]) -> None:
+    """Diagnostic temporaire pour vérifier le taux de correspondance avec le SVG."""
+    fields, chart_rows = fetch_chart_dataset()
+    csv_counts = Counter(chart_row_signature(row, headers, fields) for row in rows)
+    chart_counts = Counter()
+    for values in chart_rows:
+        if isinstance(values, dict):
+            chart_record = values
+        else:
+            chart_record = dict(zip(fields, values))
+        chart_date = str(chart_record.get("polldate", "") or "")
+        scores = []
+        for field in fields:
+            csv_header = CHART_FIELD_TO_CSV_HEADER.get(field)
+            if not csv_header or csv_header not in headers:
+                continue
+            value = chart_record.get(field)
+            if value is None or value == "":
+                scores.append("")
+            else:
+                try:
+                    scores.append(format(Decimal(str(value)).normalize(), "f"))
+                except InvalidOperation:
+                    scores.append(str(value))
+        chart_counts[(chart_date, tuple(scores))] += 1
+
+    exact = sum(min(count, chart_counts.get(signature, 0)) for signature, count in csv_counts.items())
+    print("\\n=== COMPARAISON AVEC L'ORDRE DU GRAPHIQUE WIKIPÉDIA ===")
+    print(f"Lignes dans les données du SVG : {len(chart_rows)}")
+    print(f"Lignes CSV correspondant exactement : {exact}")
+    print(f"Lignes CSV non appariées : {len(rows) - exact}")
+    print("Champs candidats comparés : " + ", ".join(
+        CHART_FIELD_TO_CSV_HEADER[field]
+        for field in fields
+        if field in CHART_FIELD_TO_CSV_HEADER and CHART_FIELD_TO_CSV_HEADER[field] in headers
+    ))
+
+
 def validate_scores_before_write(rows: list[dict[str, str]], headers: list[str]) -> None:
     """Dernière barrière : refuse tout score candidat hors de l'intervalle 0–100."""
     for row_number, row in enumerate(rows, start=2):
@@ -1041,6 +1178,7 @@ def main() -> int:
     if not rows:
         raise RuntimeError("Aucune hypothèse du premier tour exploitable : CSV inchangé.")
 
+    diagnose_chart_order(rows, headers)
     validate_scores_before_write(rows, headers)
     write_csv(headers, rows)
     save_candidate_mapping(candidate_mapping)
