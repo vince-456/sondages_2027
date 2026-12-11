@@ -1303,7 +1303,7 @@ def main() -> int:
     print(f"Tableaux du premier tour reconnus : {len(tables)}")
     print(f"Hypothèses du premier tour écrites : {len(rows)}")
     print(f"Hypothèses Harris génériques exclues : {stats['hypotheses_exclues_regle_projet']}")
-    print(f"Période : {rows[0]['Date']} → {rows[-1]['Date']} (ancien → récent)")
+    print(f"Période : {rows[0]['Date']} → {rows[-1]['Date']}")
     print(f"Années présentes : {', '.join(map(str, years))}")
     print(f"Scores censurés convertis en 0 : {stats['scores_censures_convertis_en_zero']}")
     print(f"Sondages ignorés avant le 25 octobre 2022 : {stats['sondages_avant_periode_ignores']}")
