@@ -2985,7 +2985,9 @@ const FUSION_PRESETS = [
             const dayAvg = validVals.length > 0 ? validVals.reduce((a, b) => a + b, 0) / validVals.length : null;
             const smPt = s.smoothedPoints.find((p) => p.date === targetDate);
             return {
+              id: s.id,
               name: s.name,
+              isFusion: s.isFusion,
               color: s.color,
               dayAvg,
               perSurveyVals,
@@ -2998,6 +3000,19 @@ const FUSION_PRESETS = [
               : r.dayAvg !== null || r.smoothedVal !== null
           )
           .sort((a, b) => (b.dayAvg ?? b.smoothedVal ?? -1) - (a.dayAvg ?? a.smoothedVal ?? -1));
+
+        const surveyColumnCount = isRawMode ? matchedRows.length : dayWaves.length;
+        const topCandidatesBySurvey = Array.from({ length: surveyColumnCount }, (_, columnIndex) =>
+          rowsData
+            .filter((row) =>
+              !row.isFusion &&
+              typeof row.perSurveyVals[columnIndex] === "number" &&
+              Number.isFinite(row.perSurveyVals[columnIndex])
+            )
+            .sort((a, b) => b.perSurveyVals[columnIndex] - a.perSurveyVals[columnIndex])
+            .slice(0, 2)
+            .map((row) => row.id)
+        );
 
         const surveyHeaders = isRawMode
           ? matchedRows
@@ -3017,7 +3032,12 @@ const FUSION_PRESETS = [
         const bodyRows = rowsData
           .map((r) => {
             const waveCells = r.perSurveyVals
-              .map((v) => `<td class="py-1 px-1.5 text-right font-mono font-bold text-slate-900">${typeof v === "number" ? v.toFixed(1) + "%" : "—"}</td>`)
+              .map((v, columnIndex) => {
+                const isTopCandidate = !r.isFusion && topCandidatesBySurvey[columnIndex]?.includes(r.id);
+                const cellStyle = isTopCandidate ? ` style="background-color:${r.color};color:#fff"` : "";
+                const textClass = isTopCandidate ? "text-white" : "text-slate-900";
+                return `<td class="py-1 px-1.5 text-right font-mono font-bold ${textClass}"${cellStyle}>${typeof v === "number" ? v.toFixed(1) + "%" : "—"}</td>`;
+              })
               .join("");
             const smCell =
               appState.smoothingPct > 0
@@ -3193,29 +3213,44 @@ const FUSION_PRESETS = [
       const rowsHtml = items
         .filter((it) => !q || it.sondeur.toLowerCase().includes(q) || String(it.dateLabel || it.date).toLowerCase().includes(q) || it.date.includes(q))
         .map((row) => {
-          const cellsHtml = seriesList
-            .map((s) => {
-              let val = null;
-              if (!s.isFusion) {
-                val = applyReportPct(row.getVal(s.name), getCandidateReportPct(s.name));
-              } else if (appState.aggregationMode !== "raw") {
-                const scenarioVals = computeScenarioFusionValues(
-                  row.scenarios,
-                  s.members,
-                  s.fusionMode,
-                  (member) => getFusionMemberReportPct(s, member)
-                );
-                val = applyReportPct(
-                  aggregateScenarioFusionValues(scenarioVals, appState.aggregationMode),
-                  getFusionReportPct(s)
-                );
-              } else {
-                const present = s.members
-                  .map((m) => applyReportPct(row.getVal(m), getFusionMemberReportPct(s, m)))
-                  .filter((v) => typeof v === "number" && Number.isFinite(v));
-                val = applyReportPct(computeFusionScore(present, s.fusionMode), getFusionReportPct(s));
-              }
-              return `<td class="py-1.5 px-3 font-mono text-slate-800 whitespace-nowrap">${
+          const rowValues = seriesList.map((s) => {
+            let val = null;
+            if (!s.isFusion) {
+              val = applyReportPct(row.getVal(s.name), getCandidateReportPct(s.name));
+            } else if (appState.aggregationMode !== "raw") {
+              const scenarioVals = computeScenarioFusionValues(
+                row.scenarios,
+                s.members,
+                s.fusionMode,
+                (member) => getFusionMemberReportPct(s, member)
+              );
+              val = applyReportPct(
+                aggregateScenarioFusionValues(scenarioVals, appState.aggregationMode),
+                getFusionReportPct(s)
+              );
+            } else {
+              const present = s.members
+                .map((m) => applyReportPct(row.getVal(m), getFusionMemberReportPct(s, m)))
+                .filter((v) => typeof v === "number" && Number.isFinite(v));
+              val = applyReportPct(computeFusionScore(present, s.fusionMode), getFusionReportPct(s));
+            }
+            return { series: s, val };
+          });
+
+          const topCandidateIds = rowValues
+            .filter(({ series, val }) =>
+              !series.isFusion && typeof val === "number" && Number.isFinite(val)
+            )
+            .sort((a, b) => b.val - a.val)
+            .slice(0, 2)
+            .map(({ series }) => series.id);
+
+          const cellsHtml = rowValues
+            .map(({ series, val }) => {
+              const isTopCandidate = !series.isFusion && topCandidateIds.includes(series.id);
+              const cellStyle = isTopCandidate ? ` style="background-color:${series.color};color:#fff"` : "";
+              const textClass = isTopCandidate ? "text-white" : "text-slate-800";
+              return `<td class="py-1.5 px-3 font-mono whitespace-nowrap ${textClass}"${cellStyle}>${
                 typeof val === "number" ? val.toFixed(1) + "%" : "—"
               }</td>`;
             })
