@@ -421,6 +421,164 @@
         transform: rotate(180deg);
       }
 
+      /* Mobile only: le panneau devient un volet flottant et ne réserve plus
+         de hauteur dans la grille lorsqu'il est replié. */
+      #sideDrawer {
+        position: fixed;
+        top: calc(5rem + env(safe-area-inset-top, 0px));
+        right: 0.75rem;
+        width: min(32rem, calc(100vw - 3.25rem));
+        max-height: calc(100dvh - 6rem);
+        z-index: 45;
+        overflow: visible;
+        pointer-events: none;
+      }
+
+      #sideDrawer .drawer-content {
+        display: block;
+        width: 100%;
+        max-height: calc(100dvh - 6rem);
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        pointer-events: auto;
+        box-shadow: 0 12px 36px rgb(15 23 42 / 18%);
+        transform: translateX(0);
+      }
+
+      #sideDrawer[aria-expanded="true"] {
+        pointer-events: auto;
+      }
+
+      #sideDrawer[aria-expanded="true"] .drawer-content {
+        max-height: calc(100dvh - 6rem);
+        overflow-y: auto;
+      }
+
+      #sideDrawer[aria-expanded="false"] {
+        height: auto;
+        min-height: 0;
+      }
+
+      #sideDrawer[aria-expanded="false"] .drawer-content {
+        display: block;
+        max-height: calc(100dvh - 6rem);
+        opacity: 0;
+        transform: translateX(calc(100% + 3rem));
+        pointer-events: none;
+      }
+
+      #toggleDrawerBtn {
+        top: 1.75rem;
+        left: -2.15rem;
+        width: 2.2rem;
+        height: 4.25rem;
+        transform: none;
+        pointer-events: auto;
+      }
+
+      #sideDrawer[aria-expanded="false"] #toggleDrawerBtn {
+        top: 1.75rem;
+        left: -2.15rem;
+        width: 2.2rem;
+        height: 4.25rem;
+        flex-direction: column;
+        gap: 0;
+        border: 1px solid #cbd5e1;
+        border-right: 0;
+        border-radius: 0.85rem 0 0 0.85rem;
+        transform: none;
+      }
+
+      #sideDrawer[aria-expanded="false"] #toggleDrawerBtn svg {
+        transform: rotate(180deg);
+      }
+
+      #drawerBackdrop {
+        display: none;
+      }
+
+      #drawerBackdrop.is-visible {
+        display: block;
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 40;
+        border: 0;
+        background: rgb(15 23 42 / 24%);
+        backdrop-filter: blur(1px);
+      }
+
+      body.drawer-mobile-scroll-lock {
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+
+      /* Navigation tactile du graphique : boutons + infobulle adaptée au viewport. */
+      #evolutionChartWrapper {
+        touch-action: pan-y;
+      }
+
+      #evolutionSvg {
+        touch-action: pan-y;
+      }
+
+      #mobileChartControls {
+        position: absolute;
+        top: 0.5rem;
+        right: 0.5rem;
+        z-index: 35;
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+      }
+
+      #mobileChartControls button {
+        min-width: 2.25rem;
+        min-height: 2.25rem;
+        padding: 0.35rem 0.55rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 0.55rem;
+        background: rgb(255 255 255 / 96%);
+        color: #334155;
+        box-shadow: 0 2px 7px rgb(15 23 42 / 10%);
+        font-size: 0.8rem;
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+
+      #mobileChartControls button:active {
+        background: #eff6ff;
+        color: #1d4ed8;
+      }
+
+      #mobileChartControls button:focus-visible {
+        outline: 2px solid rgb(59 130 246 / 55%);
+        outline-offset: 2px;
+      }
+
+      #hoverDayPopover {
+        box-sizing: border-box;
+        width: min(420px, calc(100vw - 32px));
+        min-width: min(230px, calc(100vw - 32px));
+        max-width: calc(100vw - 32px);
+        max-height: 46vh;
+        overflow: auto;
+        overscroll-behavior: contain;
+        pointer-events: auto;
+        font-size: 10px;
+      }
+
+    }
+
+    @media (min-width: 1280px) {
+      #drawerBackdrop,
+      #mobileChartControls {
+        display: none !important;
+      }
     }
 
     .hover-day-popover {
@@ -839,6 +997,7 @@
           </svg>
         </button>
       </aside>
+      <button id="drawerBackdrop" type="button" aria-label="Fermer le panneau latéral" aria-hidden="true" tabindex="-1"></button>
 
     </div>
   </main>
@@ -2118,7 +2277,7 @@ const FUSION_PRESETS = [
       pollFilterTopN: 5,
       pollFilterTopMode: "polled",
       activeView: "evolution",
-      drawerVisible: true,
+      drawerVisible: window.matchMedia("(min-width: 1280px)").matches,
       drawerSections: {
         candidates: true,
         "candidate-top": false,
@@ -2163,13 +2322,20 @@ const FUSION_PRESETS = [
       const drawer = document.getElementById("sideDrawer");
       const toggle = document.getElementById("toggleDrawerBtn");
       const workspace = document.getElementById("workspaceGrid");
+      const backdrop = document.getElementById("drawerBackdrop");
       if (!drawer || !toggle || !workspace) return;
+      const isMobile = window.matchMedia("(max-width: 1279px)").matches;
       drawer.setAttribute("aria-expanded", String(appState.drawerVisible));
       toggle.setAttribute("aria-expanded", String(appState.drawerVisible));
       const toggleLabel = appState.drawerVisible ? "Replier le panneau latéral" : "Afficher le panneau latéral";
       toggle.setAttribute("aria-label", toggleLabel);
       toggle.removeAttribute("title");
       workspace.classList.toggle("drawer-collapsed", !appState.drawerVisible);
+      if (backdrop) {
+        backdrop.classList.toggle("is-visible", isMobile && appState.drawerVisible);
+        backdrop.setAttribute("aria-hidden", String(!isMobile || !appState.drawerVisible));
+      }
+      document.body.classList.toggle("drawer-mobile-scroll-lock", isMobile && appState.drawerVisible);
     }
 
     function getPresetDateRange(preset, minDate, maxDate) {
@@ -3120,6 +3286,11 @@ const FUSION_PRESETS = [
 
       container.innerHTML = `
         <div id="evolutionChartWrapper" class="relative w-full overflow-visible rounded-lg border border-slate-100 bg-slate-50/40">
+          <div id="mobileChartControls" role="group" aria-label="Commandes de zoom du graphique">
+            <button id="chartZoomInBtn" type="button" aria-label="Zoomer" title="Zoomer">+</button>
+            <button id="chartZoomOutBtn" type="button" aria-label="Dézoomer" title="Dézoomer">−</button>
+            <button id="chartZoomResetBtn" type="button" aria-label="Réinitialiser le zoom" title="Réinitialiser le zoom">↺</button>
+          </div>
           <svg id="evolutionSvg" viewBox="0 0 ${SVG_W} ${SVG_H}" class="w-full h-auto select-none cursor-crosshair block">
             ${svgParts.join("")}
           </svg>
@@ -3266,7 +3437,8 @@ const FUSION_PRESETS = [
             }
           }
 
-          if (!closestPoint || closestDistance > 13) {
+          const hitRadius = e.pointerType === "touch" ? 30 : 13;
+          if (!closestPoint || closestDistance > hitRadius) {
             hoverPopover.classList.add("hidden");
             return;
           }
@@ -3474,6 +3646,7 @@ const FUSION_PRESETS = [
       // Translation directe en temps réel pendant le mouvement, puis validation des dates au relâchement.
       let panOriginSvgX = null;
       let currentDeltaSvgX = 0;
+      let touchTooltipPinned = false;
 
       const toSvgX = (clientX) => {
         const rect = svgEl.getBoundingClientRect();
@@ -3531,6 +3704,7 @@ const FUSION_PRESETS = [
           applyPanVisual(currentDeltaSvgX);
           return;
         }
+        touchTooltipPinned = false;
         updateHoverDayTable(e);
       });
 
@@ -3551,13 +3725,188 @@ const FUSION_PRESETS = [
         renderAll();
       };
 
+      // Les fonctions ci-dessous ne pilotent que la fenêtre temporelle du graphique.
+      // Elles sont utilisées par les contrôles mobiles et le pincement à deux doigts.
+      const applyDateWindow = (proposedStartTs, proposedEndTs) => {
+        const minSpan = 3 * 86400000;
+        const maxSpan = Math.max(minSpan, globalMaxTs - globalMinTs);
+        const nextSpan = Math.max(minSpan, Math.min(maxSpan, proposedEndTs - proposedStartTs));
+        let nextStartTs = proposedStartTs;
+        let nextEndTs = nextStartTs + nextSpan;
+
+        if (nextStartTs < globalMinTs) {
+          nextStartTs = globalMinTs;
+          nextEndTs = Math.min(globalMaxTs, nextStartTs + nextSpan);
+        }
+        if (nextEndTs > globalMaxTs) {
+          nextEndTs = globalMaxTs;
+          nextStartTs = Math.max(globalMinTs, nextEndTs - nextSpan);
+        }
+
+        const nextStartDate = new Date(nextStartTs).toISOString().slice(0, 10);
+        const nextEndDate = new Date(nextEndTs).toISOString().slice(0, 10);
+        if (nextStartDate >= nextEndDate) return;
+
+        appState.startDate = nextStartDate;
+        appState.endDate = nextEndDate;
+        document.getElementById("startDateInput").value = nextStartDate;
+        document.getElementById("endDateInput").value = nextEndDate;
+        renderAll();
+      };
+
+      const zoomDateWindow = (factor, anchorRatio = 0.5) => {
+        const ratio = Math.max(0, Math.min(1, anchorRatio));
+        const minSpan = 3 * 86400000;
+        const maxSpan = Math.max(minSpan, globalMaxTs - globalMinTs);
+        const nextSpan = Math.max(minSpan, Math.min(maxSpan, spanMs * factor));
+        const anchorTs = startTs + ratio * spanMs;
+        let nextStartTs = anchorTs - ratio * nextSpan;
+        let nextEndTs = nextStartTs + nextSpan;
+
+        if (nextStartTs < globalMinTs) {
+          nextStartTs = globalMinTs;
+          nextEndTs = Math.min(globalMaxTs, nextStartTs + nextSpan);
+        }
+        if (nextEndTs > globalMaxTs) {
+          nextEndTs = globalMaxTs;
+          nextStartTs = Math.max(globalMinTs, nextEndTs - nextSpan);
+        }
+        applyDateWindow(nextStartTs, nextEndTs);
+      };
+
+      chartWrapper.querySelector("#chartZoomInBtn")?.addEventListener("click", () => zoomDateWindow(0.65));
+      chartWrapper.querySelector("#chartZoomOutBtn")?.addEventListener("click", () => zoomDateWindow(1.55));
+      chartWrapper.querySelector("#chartZoomResetBtn")?.addEventListener("click", () => {
+        applyDateWindow(globalMinTs, globalMaxTs);
+      });
+
+      // Sur téléphone, un doigt sélectionne le point/la vague. Deux doigts zooment
+      // sur la période ; un glissement horizontal déplace la fenêtre déjà zoomée.
+      let mobilePinch = null;
+      let mobileTouchPan = null;
+      const getTouchDistance = (touchA, touchB) => Math.hypot(
+        touchB.clientX - touchA.clientX,
+        touchB.clientY - touchA.clientY
+      );
+
+      svgEl.addEventListener("touchstart", (event) => {
+        if (!window.matchMedia("(max-width: 1279px)").matches) return;
+
+        if (event.touches.length >= 2) {
+          event.preventDefault();
+          const first = event.touches[0];
+          const second = event.touches[1];
+          const centerX = (first.clientX + second.clientX) / 2;
+          const rect = svgEl.getBoundingClientRect();
+          const centerSvgX = rect.width ? ((centerX - rect.left) / rect.width) * SVG_W : SVG_W / 2;
+          mobilePinch = {
+            initialDistance: getTouchDistance(first, second),
+            currentDistance: getTouchDistance(first, second),
+            anchorRatio: Math.max(0, Math.min(1, (centerSvgX - PAD.left) / INNER_W))
+          };
+          mobileTouchPan = null;
+          touchTooltipPinned = false;
+          hoverLine.classList.add("hidden");
+          hoverPopover.classList.add("hidden");
+          return;
+        }
+
+        if (event.touches.length === 1) {
+          const touch = event.touches[0];
+          mobileTouchPan = {
+            startX: touch.clientX,
+            startY: touch.clientY,
+            startSvgX: toSvgX(touch.clientX),
+            active: false
+          };
+          touchTooltipPinned = true;
+          updateHoverDayTable({
+            clientX: touch.clientX,
+            clientY: touch.clientY,
+            pointerType: "touch"
+          });
+        }
+      }, { passive: false });
+
+      svgEl.addEventListener("touchmove", (event) => {
+        if (!window.matchMedia("(max-width: 1279px)").matches) return;
+
+        if (event.touches.length >= 2 && mobilePinch) {
+          event.preventDefault();
+          mobilePinch.currentDistance = getTouchDistance(event.touches[0], event.touches[1]);
+          const centerX = (event.touches[0].clientX + event.touches[1].clientX) / 2;
+          const rect = svgEl.getBoundingClientRect();
+          const centerSvgX = rect.width ? ((centerX - rect.left) / rect.width) * SVG_W : SVG_W / 2;
+          mobilePinch.anchorRatio = Math.max(0, Math.min(1, (centerSvgX - PAD.left) / INNER_W));
+          return;
+        }
+
+        if (event.touches.length !== 1 || !mobileTouchPan) return;
+        const touch = event.touches[0];
+        const deltaX = touch.clientX - mobileTouchPan.startX;
+        const deltaY = touch.clientY - mobileTouchPan.startY;
+
+        if (
+          !mobileTouchPan.active &&
+          isZoomed &&
+          Math.abs(deltaX) > 8 &&
+          Math.abs(deltaX) > Math.abs(deltaY) * 1.2 &&
+          mobileTouchPan.startSvgX >= PAD.left &&
+          mobileTouchPan.startSvgX <= PAD.left + INNER_W
+        ) {
+          mobileTouchPan.active = true;
+          panOriginSvgX = mobileTouchPan.startSvgX;
+          currentDeltaSvgX = 0;
+          touchTooltipPinned = false;
+          hoverPopover.classList.add("hidden");
+          hoverLine.classList.add("hidden");
+        }
+
+        if (mobileTouchPan.active) {
+          event.preventDefault();
+          currentDeltaSvgX = toSvgX(touch.clientX) - panOriginSvgX;
+          applyPanVisual(currentDeltaSvgX);
+        } else {
+          updateHoverDayTable({
+            clientX: touch.clientX,
+            clientY: touch.clientY,
+            pointerType: "touch"
+          });
+        }
+      }, { passive: false });
+
+      const finishMobileTouch = (event) => {
+        if (mobilePinch && event.touches.length < 2) {
+          const pinch = mobilePinch;
+          mobilePinch = null;
+          mobileTouchPan = null;
+          const distance = Math.max(1, pinch.currentDistance || pinch.initialDistance);
+          const factor = pinch.initialDistance / distance;
+          const nextSpan = spanMs * factor;
+          const anchorTs = startTs + pinch.anchorRatio * spanMs;
+          const nextStartTs = anchorTs - pinch.anchorRatio * nextSpan;
+          applyDateWindow(nextStartTs, nextStartTs + nextSpan);
+          return;
+        }
+
+        if (mobileTouchPan?.active) {
+          commitPan();
+        }
+        mobileTouchPan = null;
+      };
+
+      svgEl.addEventListener("touchend", finishMobileTouch, { passive: true });
+      svgEl.addEventListener("touchcancel", finishMobileTouch, { passive: true });
+
       svgEl.addEventListener("mouseup", commitPan);
       svgEl.addEventListener("mouseleave", () => {
         if (panOriginSvgX !== null) {
           commitPan();
         }
-        hoverLine.classList.add("hidden");
-        hoverPopover.classList.add("hidden");
+        if (!touchTooltipPinned) {
+          hoverLine.classList.add("hidden");
+          hoverPopover.classList.add("hidden");
+        }
       });
     }
 
@@ -4656,6 +5005,22 @@ const FUSION_PRESETS = [
     document.getElementById("toggleDrawerBtn").addEventListener("click", () => {
       appState.drawerVisible = !appState.drawerVisible;
       syncDrawerLayout();
+    });
+
+    document.getElementById("drawerBackdrop").addEventListener("click", () => {
+      appState.drawerVisible = false;
+      syncDrawerLayout();
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (
+        event.key === "Escape" &&
+        window.matchMedia("(max-width: 1279px)").matches &&
+        appState.drawerVisible
+      ) {
+        appState.drawerVisible = false;
+        syncDrawerLayout();
+      }
     });
 
     document.querySelectorAll(".drawer-section-toggle").forEach((button) => {
