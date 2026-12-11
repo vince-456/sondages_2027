@@ -1089,77 +1089,153 @@ def chart_row_signature(row: dict[str, str], headers: list[str], chart_fields: l
     return (end_date.isoformat() if end_date else "", tuple(scores))
 
 
-def diagnose_chart_order(rows: list[dict[str, str]], headers: list[str]) -> None:
-    """Diagnostic de correspondance des sondages avec les données du SVG."""
+def reorder_rows_like_chart(
+    rows: list[dict[str, str]],
+    headers: list[str],
+) -> tuple[list[dict[str, str]], dict[str, int]]:
+    """Réordonne les sondages selon les lignes du tableau réellement utilisé par le SVG."""
     fields, chart_rows = fetch_chart_dataset()
-    csv_by_date: dict[str, list[tuple[dict[str, str], tuple]]] = {}
-    for row in rows:
-        signature = chart_row_signature(row, headers, fields)
-        csv_by_date.setdefault(signature[0], []).append((row, signature[1]))
+    mapped_fields = [
+        (field, CHART_FIELD_TO_CSV_HEADER[field])
+        for field in fields
+        if field in CHART_FIELD_TO_CSV_HEADER
+        and CHART_FIELD_TO_CSV_HEADER[field] in headers
+    ]
 
-    chart_exact = 0
-    best_distance_counts = Counter()
-    unmatched_dates = Counter()
+    csv_by_date: dict[str, list[tuple[int, tuple[str, ...]]]] = {}
+    row_dates: list[str] = []
+    for index, row in enumerate(rows):
+        date_key, scores = chart_row_signature(row, headers, fields)
+        row_dates.append(date_key)
+        csv_by_date.setdefault(date_key, []).append((index, scores))
+
+    chart_dates: set[str] = set()
+    ordered_indices: list[int] = []
+    used_indices: set[int] = set()
+    matched_exact = 0
+    matched_fuzzy = 0
+    unmatched_chart = 0
     blank_chart_dates = 0
-    examples = []
+    chart_date_order: list[str] = []
+
     for values in chart_rows:
         record = values if isinstance(values, dict) else dict(zip(fields, values))
-        chart_date = str(record.get("polldate", "") or "")
+        chart_date = str(record.get("polldate", "") or "").strip()
         if not chart_date:
             blank_chart_dates += 1
             continue
-        chart_scores = []
-        for field in fields:
-            csv_header = CHART_FIELD_TO_CSV_HEADER.get(field)
-            if not csv_header or csv_header not in headers:
-                continue
+
+        chart_dates.add(chart_date)
+        chart_date_order.append(chart_date)
+        expected_scores = []
+        for field, _csv_header in mapped_fields:
             value = record.get(field)
             if value is None or value == "":
-                chart_scores.append("")
+                expected_scores.append("")
             else:
                 try:
-                    chart_scores.append(format(Decimal(str(value)).normalize(), "f"))
+                    expected_scores.append(format(Decimal(str(value)).normalize(), "f"))
                 except InvalidOperation:
-                    chart_scores.append(str(value))
+                    expected_scores.append(str(value))
 
-        candidates = csv_by_date.get(chart_date, [])
+        candidates = [
+            (index, scores)
+            for index, scores in csv_by_date.get(chart_date, [])
+            if index not in used_indices
+        ]
         if not candidates:
-            unmatched_dates[chart_date] += 1
+            unmatched_chart += 1
             continue
-        distances = []
-        for _row, csv_scores in candidates:
-            diffs = []
-            for field, expected, actual in zip(fields, chart_scores, csv_scores):
+
+        ranked = []
+        for index, actual_scores in candidates:
+            differences = 0
+            for expected, actual in zip(expected_scores, actual_scores):
                 if expected == actual:
                     continue
                 # Le CSV transforme les valeurs censurées (<x) en 0,
                 # alors que la table du graphique reprend la borne x.
                 if actual == "0" and expected in {"0.5", "1", "1.5"}:
                     continue
-                diffs.append((field, expected, actual))
-            distances.append((len(diffs), diffs))
-        best_distance, best_diffs = min(distances, key=lambda x:x[0])
-        best_distance_counts[best_distance] += 1
-        if best_distance == 0:
-            chart_exact += 1
-        elif len(examples) < 20:
-            detail=", ".join(f"{f}:{e!r}/{a!r}" for f,e,a in best_diffs[:4])
-            examples.append(f"{chart_date}: {best_distance} différences ({detail})")
+                differences += 1
+            ranked.append((differences, index))
 
-    csv_dates=set(csv_by_date)
-    print("\\n=== COMPARAISON AVEC L'ORDRE DU GRAPHIQUE WIKIPÉDIA ===")
-    print(f"Lignes dans les données du SVG : {len(chart_rows)}")
-    print(f"Lignes CSV identiques (date + tous les scores du graphique) : {chart_exact}")
-    print(f"Lignes SVG avec date vide : {blank_chart_dates}")
-    print("Meilleur écart par ligne du SVG : " + ", ".join(
-        f"{distance} = {count}" for distance,count in sorted(best_distance_counts.items())
+        best_distance, best_index = min(ranked, key=lambda item: (item[0], item[1]))
+        # Les différences restantes viennent de quelques corrections manuelles
+        # dans la table Commons (par ex. candidat explicitement attribué ou score).
+        # On ne force pas de correspondance lorsque l'écart est trop important.
+        if best_distance > 3:
+            unmatched_chart += 1
+            continue
+
+        used_indices.add(best_index)
+        ordered_indices.append(best_index)
+        if best_distance == 0:
+            matched_exact += 1
+        else:
+            matched_fuzzy += 1
+
+    # Les sondages antérieurs au début du tableau du graphique ne figurent pas
+    # dans le SVG : ils restent donc en tête, dans leur ordre actuel.
+    first_chart_date = min(chart_dates) if chart_dates else ""
+    pre_chart_indices = [
+        index for index, date_key in enumerate(row_dates)
+        if date_key and first_chart_date and date_key < first_chart_date
+    ]
+
+    # Les sondages du CSV absents du SVG sont conservés. Quand une date existe
+    # dans le tableau du SVG, les lignes supplémentaires sont placées après le
+    # dernier sondage correspondant à cette même date.
+    extras_by_date: dict[str, list[int]] = {}
+    tail_extras: list[int] = []
+    for index, date_key in enumerate(row_dates):
+        if index in used_indices or index in pre_chart_indices:
+            continue
+        if date_key in chart_dates:
+            extras_by_date.setdefault(date_key, []).append(index)
+        else:
+            tail_extras.append(index)
+
+    last_position_by_date: dict[str, int] = {}
+    for position, row_index in enumerate(ordered_indices):
+        last_position_by_date[row_dates[row_index]] = position
+
+    final_indices: list[int] = list(pre_chart_indices)
+    extras_inserted: set[int] = set()
+    for position, row_index in enumerate(ordered_indices):
+        final_indices.append(row_index)
+        date_key = row_dates[row_index]
+        if last_position_by_date.get(date_key) == position:
+            extras = extras_by_date.get(date_key, [])
+            final_indices.extend(extras)
+            extras_inserted.update(extras)
+
+    # Les sondages plus récents que la dernière date du tableau SVG, ou dont
+    # aucune date n'y figure, restent à la fin, triés chronologiquement.
+    remaining = [
+        index for index in tail_extras
+        if index not in extras_inserted
+    ]
+    remaining.sort(key=lambda index: (
+        parse_csv_date_end(rows[index]["Date"], int(rows[index]["Année"])) or date.min,
+        index,
     ))
-    print("Dates présentes dans le SVG mais absentes du CSV : " + ", ".join(
-        f"{d} ({n})" for d,n in sorted(unmatched_dates.items())
-    ))
-    print("Exemples de lignes ayant des scores différents :")
-    for example in examples:
-        print(" - "+example)
+    final_indices.extend(remaining)
+
+    if len(final_indices) != len(rows) or len(set(final_indices)) != len(rows):
+        raise RuntimeError(
+            "Le réordonnancement selon le SVG n'a pas conservé exactement toutes les lignes du CSV."
+        )
+
+    stats = {
+        "lignes_svg": len(chart_rows),
+        "lignes_svg_date_vide": blank_chart_dates,
+        "lignes_alignees_exactement": matched_exact,
+        "lignes_alignees_avec_ecart": matched_fuzzy,
+        "lignes_svg_sans_correspondance_csv": unmatched_chart,
+        "lignes_csv_conservees_hors_svg": len(rows) - len(used_indices),
+    }
+    return [rows[index] for index in final_indices], stats
 
 
 def validate_scores_before_write(rows: list[dict[str, str]], headers: list[str]) -> None:
@@ -1213,7 +1289,10 @@ def main() -> int:
     if not rows:
         raise RuntimeError("Aucune hypothèse du premier tour exploitable : CSV inchangé.")
 
-    diagnose_chart_order(rows, headers)
+    rows, chart_order_stats = reorder_rows_like_chart(rows, headers)
+    print("\\n=== ORDRE DES LIGNES ALIGNÉ SUR LE SVG WIKIPÉDIA ===")
+    for key, value in chart_order_stats.items():
+        print(f"{key} : {value}")
     validate_scores_before_write(rows, headers)
     write_csv(headers, rows)
     save_candidate_mapping(candidate_mapping)
