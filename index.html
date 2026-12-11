@@ -1510,6 +1510,29 @@
       // commun à au moins deux groupes : celui qui a la meilleure moyenne de vague.
       // On répète si plusieurs groupes ex æquo doivent être reliés.
       let components = getHighlightedComponents();
+
+      // Si les meilleurs candidats ne sont pas directement reliés, chacun doit
+      // aussi recevoir son propre deuxième parmi ceux avec lesquels il a partagé
+      // au moins un scénario. On évite ainsi de donner un deuxième à un seul groupe.
+      if (components.length > 1) {
+        components
+          .filter((component) => component.size === 1)
+          .forEach((component) => {
+            const leaderId = component.values().next().value;
+            const peerIds = cooccurringIdsByEntity.get(leaderId) || new Set();
+            const localRanking = [
+              { id: leaderId, val: waveAverageById.get(leaderId) },
+              ...Array.from(peerIds).map((id) => ({
+                id,
+                val: waveAverageById.get(id)
+              }))
+            ];
+            // Conserve toutes les égalités à la deuxième place.
+            getTopTwoIds(localRanking).forEach((id) => highlightedIds.add(id));
+          });
+        components = getHighlightedComponents();
+      }
+
       let safetyCounter = 0;
       while (components.length > 1 && safetyCounter < rankingEntities.length) {
         safetyCounter += 1;
