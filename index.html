@@ -1286,6 +1286,10 @@
 	};
 	}
 
+    function getTopCandidateCellStyle(color) {
+      return `background-color:color-mix(in srgb, ${color} 72%, #334155);color:#fff;`;
+    }
+
     function normalizeReportPct(value) {
       const pct = Number(value);
       return Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 100;
@@ -3002,17 +3006,20 @@ const FUSION_PRESETS = [
           .sort((a, b) => (b.dayAvg ?? b.smoothedVal ?? -1) - (a.dayAvg ?? a.smoothedVal ?? -1));
 
         const surveyColumnCount = isRawMode ? matchedRows.length : dayWaves.length;
-        const topCandidatesBySurvey = Array.from({ length: surveyColumnCount }, (_, columnIndex) =>
-          rowsData
+        const topCandidatesBySurvey = Array.from({ length: surveyColumnCount }, (_, columnIndex) => {
+          const ranked = rowsData
             .filter((row) =>
               !row.isFusion &&
               typeof row.perSurveyVals[columnIndex] === "number" &&
               Number.isFinite(row.perSurveyVals[columnIndex])
             )
-            .sort((a, b) => b.perSurveyVals[columnIndex] - a.perSurveyVals[columnIndex])
-            .slice(0, 2)
-            .map((row) => row.id)
-        );
+            .sort((a, b) => b.perSurveyVals[columnIndex] - a.perSurveyVals[columnIndex]);
+          if (ranked.length === 0) return [];
+          const secondScore = ranked[Math.min(1, ranked.length - 1)].perSurveyVals[columnIndex];
+          return ranked
+            .filter((row) => row.perSurveyVals[columnIndex] >= secondScore)
+            .map((row) => row.id);
+        });
 
         const surveyHeaders = isRawMode
           ? matchedRows
@@ -3034,7 +3041,7 @@ const FUSION_PRESETS = [
             const waveCells = r.perSurveyVals
               .map((v, columnIndex) => {
                 const isTopCandidate = !r.isFusion && topCandidatesBySurvey[columnIndex]?.includes(r.id);
-                const cellStyle = isTopCandidate ? ` style="background-color:${r.color};color:#fff"` : "";
+                const cellStyle = isTopCandidate ? ` style="${getTopCandidateCellStyle(r.color)}"` : "";
                 const textClass = isTopCandidate ? "text-white" : "text-slate-900";
                 return `<td class="py-1 px-1.5 text-right font-mono font-bold ${textClass}"${cellStyle}>${typeof v === "number" ? v.toFixed(1) + "%" : "—"}</td>`;
               })
@@ -3237,18 +3244,24 @@ const FUSION_PRESETS = [
             return { series: s, val };
           });
 
-          const topCandidateIds = rowValues
+          const rankedCandidates = rowValues
             .filter(({ series, val }) =>
               !series.isFusion && typeof val === "number" && Number.isFinite(val)
             )
-            .sort((a, b) => b.val - a.val)
-            .slice(0, 2)
-            .map(({ series }) => series.id);
+            .sort((a, b) => b.val - a.val);
+          const secondScore = rankedCandidates.length > 0
+            ? rankedCandidates[Math.min(1, rankedCandidates.length - 1)].val
+            : null;
+          const topCandidateIds = secondScore === null
+            ? []
+            : rankedCandidates
+                .filter(({ val }) => val >= secondScore)
+                .map(({ series }) => series.id);
 
           const cellsHtml = rowValues
             .map(({ series, val }) => {
               const isTopCandidate = !series.isFusion && topCandidateIds.includes(series.id);
-              const cellStyle = isTopCandidate ? ` style="background-color:${series.color};color:#fff"` : "";
+              const cellStyle = isTopCandidate ? ` style="${getTopCandidateCellStyle(series.color)}"` : "";
               const textClass = isTopCandidate ? "text-white" : "text-slate-800";
               return `<td class="py-1.5 px-3 font-mono whitespace-nowrap ${textClass}"${cellStyle}>${
                 typeof val === "number" ? val.toFixed(1) + "%" : "—"
