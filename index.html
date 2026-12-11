@@ -3854,7 +3854,7 @@ const FUSION_PRESETS = [
           });
         }
 
-        return { previewStart, previewEnd };
+        return { previewStart, previewEnd, appliedDx: clampedDx };
       };
 
       svgEl.addEventListener("mousedown", (e) => {
@@ -4044,8 +4044,14 @@ const FUSION_PRESETS = [
           // Réponse de zoom plus progressive : le mouvement des doigts est
           // amorti pour éviter que les courbes ne s'étirent trop brutalement.
           const rawPinchScale = mobilePinch.currentDistance / mobilePinch.initialDistance;
-          mobilePinch.currentScale = Math.max(0.6, Math.min(1.67,
-            Math.pow(rawPinchScale, 0.72)
+          const minimumZoomSpanMs = 3 * 86400000;
+          const maximumZoomSpanMs = Math.max(minimumZoomSpanMs, globalMaxTs - globalMinTs);
+          const minScale = mobilePinch.baseSpanMs / maximumZoomSpanMs;
+          const maxScale = mobilePinch.baseSpanMs / minimumZoomSpanMs;
+          // Pas de plafond artificiel à chaque pincement : les seules limites sont
+          // la période complète disponible et le zoom maximal de trois jours.
+          mobilePinch.currentScale = Math.max(minScale, Math.min(maxScale,
+            Math.pow(rawPinchScale, 0.84)
           ));
           mobilePinch.currentCenterSvgX = Math.max(
             PAD.left,
@@ -4148,10 +4154,20 @@ const FUSION_PRESETS = [
           currentDeltaSvgX = centerPlotSvgX - toSvgX(touch.clientX);
           const previewWindow = applyPanVisual(currentDeltaSvgX);
           const rect = svgEl.getBoundingClientRect();
-          const centerClientX = rect.left + (centerPlotSvgX / SVG_W) * rect.width;
+
+          // Tant qu'il reste de la période à parcourir, le repère reste au centre.
+          // Une fois la première ou la dernière date atteinte, le mouvement restant
+          // est transféré au repère : il peut alors glisser jusqu'au bord du graphique.
+          const unappliedFingerDelta = currentDeltaSvgX - previewWindow.appliedDx;
+          const cursorSvgX = Math.max(
+            PAD.left,
+            Math.min(PAD.left + INNER_W, centerPlotSvgX - unappliedFingerDelta)
+          );
+          const cursorClientX = rect.left + (cursorSvgX / SVG_W) * rect.width;
+
           touchTooltipPinned = true;
           updateHoverDayTable({
-            clientX: centerClientX,
+            clientX: cursorClientX,
             clientY: touch.clientY,
             pointerType: "touch"
           }, {
@@ -4185,7 +4201,7 @@ const FUSION_PRESETS = [
           clearMobileTooltip();
 
           if (event.type === "touchend") {
-            const nextSpan = pinch.baseSpanMs / Math.max(0.6, pinch.currentScale);
+            const nextSpan = pinch.baseSpanMs / Math.max(0.000001, pinch.currentScale);
             const anchorRatio = Math.max(0, Math.min(1,
               (pinch.currentCenterSvgX - PAD.left) / INNER_W
             ));
