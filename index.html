@@ -1403,6 +1403,90 @@
       return new Set(ranked.filter(({ val }) => val >= secondScore).map(({ id }) => id));
     }
 
+    // Calcule les couleurs d'une vague selon les comparaisons réellement possibles.
+    // Deux entités ne sont comparables que si elles ont un score calculable dans au moins
+    // un même scénario. Leur classement utilise ensuite leur moyenne (ou min/max) de vague.
+    function getWaveTopCandidateIds(waves, rankingEntities) {
+      const validWaves = (Array.isArray(waves) ? waves : []).filter(
+        (wave) => wave && Array.isArray(wave.scenarios)
+      );
+      const highlightedIds = new Set();
+      if (validWaves.length === 0 || rankingEntities.length === 0) return highlightedIds;
+
+      const scoreField =
+        appState.aggregationMode === "wave_max"
+          ? "maxScores"
+          : appState.aggregationMode === "wave_min"
+          ? "minScores"
+          : "avgScores";
+
+      const makeWaveRankingRow = (wave) => ({
+        scores: wave.scores || {},
+        scenarios: wave.scenarios || [],
+        getVal: typeof wave.getVal === "function"
+          ? wave.getVal
+          : (candidate) => wave[scoreField]?.[candidate]
+      });
+
+      const cooccurringIdsByEntity = new Map(
+        rankingEntities.map((entity) => [entity.id, new Set()])
+      );
+
+      validWaves.flatMap((wave) => wave.scenarios).forEach((scenario) => {
+        const scenarioRow = {
+          scores: scenario.scores || {},
+          scenarios: [scenario],
+          getVal: (candidate) => scenario.scores?.[candidate]
+        };
+        const presentIds = rankingEntities
+          .map((entity) => ({
+            id: entity.id,
+            val: getRankingEntityValue(entity, scenarioRow)
+          }))
+          .filter(({ val }) => typeof val === "number" && Number.isFinite(val))
+          .map(({ id }) => id);
+
+        presentIds.forEach((id) => {
+          const cooccurringIds = cooccurringIdsByEntity.get(id);
+          presentIds.forEach((otherId) => {
+            if (otherId !== id) cooccurringIds.add(otherId);
+          });
+        });
+      });
+
+      // Les scores utilisés ici sont exactement ceux affichés dans les cellules de la vague.
+      const waveAverageById = new Map();
+      rankingEntities.forEach((entity) => {
+        const values = validWaves
+          .map((wave) => getRankingEntityValue(entity, makeWaveRankingRow(wave)))
+          .filter((value) => typeof value === "number" && Number.isFinite(value));
+        waveAverageById.set(
+          entity.id,
+          values.length > 0
+            ? values.reduce((sum, value) => sum + value, 0) / values.length
+            : null
+        );
+      });
+
+      // Chaque entité est classée uniquement face à elle-même et à ses comparateurs directs.
+      rankingEntities.forEach((entity) => {
+        const comparableIds = new Set([
+          entity.id,
+          ...(cooccurringIdsByEntity.get(entity.id) || [])
+        ]);
+        const rankingValues = Array.from(comparableIds)
+          .map((id) => ({ id, val: waveAverageById.get(id) }))
+          .filter(({ val }) => typeof val === "number" && Number.isFinite(val));
+
+        if (rankingValues.length < 2) return;
+        if (getTopTwoIds(rankingValues).has(entity.id)) {
+          highlightedIds.add(entity.id);
+        }
+      });
+
+      return highlightedIds;
+    }
+
     const SERIES_COLORS = [
       "#1d4ed8", "#dc2626", "#059669", "#d97706", "#7c3aed",
       "#0891b2", "#db2777", "#4f46e5", "#65a30d", "#ea580c",
@@ -3133,7 +3217,7 @@ const FUSION_PRESETS = [
 
         const rankingEntities = getRankingEntities();
         let topCandidatesBySurvey = [];
-        const highlightedTopIds = new Set();
+        let highlightedTopIds = new Set();
 
         if (isRawMode) {
           topCandidatesBySurvey = matchedRows.map((row) => {
@@ -3148,78 +3232,8 @@ const FUSION_PRESETS = [
             return getTopTwoIds(rankingValues);
           });
         } else {
-          // Un candidat ne se compare qu'aux candidats/fusions présents avec lui
-          // dans au moins un même scénario de cette vague.
-          const sourceRows = dayWaves.flatMap((wave) => wave.scenarios);
-          const cooccurringIdsByEntity = new Map(
-            rankingEntities.map((entity) => [entity.id, new Set()])
-          );
-
-          sourceRows.forEach((scenario) => {
-            const rankingRow = {
-              scores: scenario.scores,
-              scenarios: [scenario],
-              getVal: (candidate) => scenario.scores[candidate]
-            };
-            const presentIds = rankingEntities
-              .map((entity) => ({
-                id: entity.id,
-                val: getRankingEntityValue(entity, rankingRow)
-              }))
-              .filter(({ val }) => typeof val === "number" && Number.isFinite(val))
-              .map(({ id }) => id);
-
-            // Chaque présence dans une même ligne crée une comparabilité directe.
-            presentIds.forEach((id) => {
-              const cooccurringIds = cooccurringIdsByEntity.get(id);
-              presentIds.forEach((otherId) => {
-                if (otherId !== id) cooccurringIds.add(otherId);
-              });
-            });
-          });
-
-          // Reprend exactement la moyenne affichée dans la vague :
-          // moyenne des valeurs par sondage, selon le mode moyenne/minimum/maximum.
-          const waveAverageById = new Map();
-          rankingEntities.forEach((entity) => {
-            const waveValues = dayWaves
-              .map((wave) => {
-                const rankingRow = {
-                  scores: {},
-                  scenarios: wave.scenarios,
-                  getVal: (candidate) => wave[scoreField][candidate]
-                };
-                return getRankingEntityValue(entity, rankingRow);
-              })
-              .filter((value) => typeof value === "number" && Number.isFinite(value));
-
-            waveAverageById.set(
-              entity.id,
-              waveValues.length > 0
-                ? waveValues.reduce((sum, value) => sum + value, 0) / waveValues.length
-                : null
-            );
-          });
-
-          // Pour chaque candidat/fusion, on le classe uniquement face à ses
-          // comparateurs directs. Les candidats jamais rencontrés ensemble
-          // ne peuvent donc pas se départager artificiellement.
-          rankingEntities.forEach((entity) => {
-            const comparableIds = new Set([
-              entity.id,
-              ...(cooccurringIdsByEntity.get(entity.id) || [])
-            ]);
-            const rankingValues = Array.from(comparableIds)
-              .map((id) => ({ id, val: waveAverageById.get(id) }))
-              .filter(({ val }) => typeof val === "number" && Number.isFinite(val));
-
-            // Sans au moins un autre candidat comparable, aucun classement n'est possible.
-            if (rankingValues.length < 2) return;
-
-            if (getTopTwoIds(rankingValues).has(entity.id)) {
-              highlightedTopIds.add(entity.id);
-            }
-          });
+          // Le graphique utilise la même règle de comparaison que le tableau détaillé.
+          highlightedTopIds = getWaveTopCandidateIds(dayWaves, rankingEntities);
         }
 
         const surveyHeaders = isRawMode
@@ -3487,12 +3501,14 @@ const FUSION_PRESETS = [
             }
             return { series: s, val };
           });
-          const topIds = getTopTwoIds(
-            rankingEntities.map((entity) => ({
-              id: entity.id,
-              val: getRankingEntityValue(entity, row)
-            }))
-          );
+          const topIds = appState.aggregationMode === "raw"
+            ? getTopTwoIds(
+                rankingEntities.map((entity) => ({
+                  id: entity.id,
+                  val: getRankingEntityValue(entity, row)
+                }))
+              )
+            : getWaveTopCandidateIds([row], rankingEntities);
           return { row, values, topIds, originalIndex };
         });
 
