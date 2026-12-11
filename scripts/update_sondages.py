@@ -1090,41 +1090,75 @@ def chart_row_signature(row: dict[str, str], headers: list[str], chart_fields: l
 
 
 def diagnose_chart_order(rows: list[dict[str, str]], headers: list[str]) -> None:
-    """Diagnostic temporaire pour vérifier le taux de correspondance avec le SVG."""
+    """Diagnostic de correspondance des sondages avec les données du SVG."""
     fields, chart_rows = fetch_chart_dataset()
-    csv_counts = Counter(chart_row_signature(row, headers, fields) for row in rows)
-    chart_counts = Counter()
+    csv_by_date: dict[str, list[tuple[dict[str, str], tuple]]] = {}
+    for row in rows:
+        signature = chart_row_signature(row, headers, fields)
+        csv_by_date.setdefault(signature[0], []).append((row, signature[1]))
+
+    chart_exact = Counter()
+    best_distance_counts = Counter()
+    unmatched_examples = []
+    chart_dates = Counter()
     for values in chart_rows:
-        if isinstance(values, dict):
-            chart_record = values
-        else:
-            chart_record = dict(zip(fields, values))
-        chart_date = str(chart_record.get("polldate", "") or "")
-        scores = []
+        record = values if isinstance(values, dict) else dict(zip(fields, values))
+        chart_date = str(record.get("polldate", "") or "")
+        chart_dates[chart_date] += 1
+        chart_scores = []
         for field in fields:
             csv_header = CHART_FIELD_TO_CSV_HEADER.get(field)
             if not csv_header or csv_header not in headers:
                 continue
-            value = chart_record.get(field)
+            value = record.get(field)
             if value is None or value == "":
-                scores.append("")
+                chart_scores.append("")
             else:
                 try:
-                    scores.append(format(Decimal(str(value)).normalize(), "f"))
+                    chart_scores.append(format(Decimal(str(value)).normalize(), "f"))
                 except InvalidOperation:
-                    scores.append(str(value))
-        chart_counts[(chart_date, tuple(scores))] += 1
+                    chart_scores.append(str(value))
 
-    exact = sum(min(count, chart_counts.get(signature, 0)) for signature, count in csv_counts.items())
+        candidates = csv_by_date.get(chart_date, [])
+        if not candidates:
+            best_distance_counts["no same-date CSV row"] += 1
+            if len(unmatched_examples) < 12:
+                unmatched_examples.append(f"{chart_date}: aucune ligne CSV à cette date")
+            continue
+
+        distances = []
+        for _row, csv_scores in candidates:
+            differences = []
+            for field, expected, actual in zip(fields, chart_scores, csv_scores):
+                if expected == actual:
+                    continue
+                # Le CSV transforme les valeurs censurées (<x) en 0,
+                # alors que la table du graphique reprend la borne x.
+                if actual == "0" and expected in {"0.5", "1", "1.5"}:
+                    continue
+                differences.append((field, expected, actual))
+            distances.append((len(differences), differences))
+        best_distance = min(distance for distance, _diffs in distances)
+        best_distance_counts[best_distance] += 1
+        if best_distance == 0:
+            chart_exact[chart_date] += 1
+        elif len(unmatched_examples) < 12:
+            best = next(diffs for distance, diffs in distances if distance == best_distance)
+            detail = ", ".join(f"{field}:{expected}/{actual}" for field, expected, actual in best[:4])
+            unmatched_examples.append(f"{chart_date}: {best_distance} différences ({detail})")
+
+    exact = sum(chart_exact.values())
     print("\\n=== COMPARAISON AVEC L'ORDRE DU GRAPHIQUE WIKIPÉDIA ===")
     print(f"Lignes dans les données du SVG : {len(chart_rows)}")
-    print(f"Lignes CSV correspondant exactement : {exact}")
-    print(f"Lignes CSV non appariées : {len(rows) - exact}")
-    print("Champs candidats comparés : " + ", ".join(
-        CHART_FIELD_TO_CSV_HEADER[field]
-        for field in fields
-        if field in CHART_FIELD_TO_CSV_HEADER and CHART_FIELD_TO_CSV_HEADER[field] in headers
+    print(f"Lignes CSV identiques (date + tous les scores du graphique) : {exact}")
+    print("Meilleur écart par ligne du SVG : " + ", ".join(
+        f"{distance} différence(s) = {count}" for distance, count in sorted(
+            best_distance_counts.items(), key=lambda item: (isinstance(item[0], str), item[0])
+        )
     ))
+    print("Exemples non appariés :")
+    for example in unmatched_examples:
+        print(" - " + example)
 
 
 def validate_scores_before_write(rows: list[dict[str, str]], headers: list[str]) -> None:
