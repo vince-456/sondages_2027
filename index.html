@@ -1761,6 +1761,7 @@ const FUSION_PRESETS = [
       showCurvePoints: true,
       showCurves: true,
       summarySort: { column: null, direction: null },
+      tableauSort: { key: null, direction: null },
       yAxisMode: "auto",
       yMin: 0,
       yMax: 40,
@@ -3201,6 +3202,29 @@ const FUSION_PRESETS = [
           ? "minScores"
           : "avgScores";
 
+      // Les candidats sont placés de gauche à droite selon leur score dans
+      // la vague la plus récente affichée. Ceux qui n'y ont aucun score vont à droite.
+      const latestWave = filteredWaves.length > 0
+        ? [...filteredWaves].sort((a, b) => a.timestamp - b.timestamp).at(-1)
+        : null;
+      const displaySeries = [...seriesList].sort((a, b) => {
+        if (a.isFusion !== b.isFusion) return a.isFusion ? 1 : -1;
+        if (a.isFusion && b.isFusion) return 0;
+
+        const valueA = latestWave
+          ? applyReportPct(latestWave[scoreField]?.[a.name], getCandidateReportPct(a.name))
+          : null;
+        const valueB = latestWave
+          ? applyReportPct(latestWave[scoreField]?.[b.name], getCandidateReportPct(b.name))
+          : null;
+        const validA = typeof valueA === "number" && Number.isFinite(valueA);
+        const validB = typeof valueB === "number" && Number.isFinite(valueB);
+
+        if (validA !== validB) return validA ? -1 : 1;
+        if (validA && valueA !== valueB) return valueB - valueA;
+        return a.name.localeCompare(b.name, "fr", { sensitivity: "base" });
+      });
+
       const items =
         appState.aggregationMode !== "raw"
           ? [...filteredWaves].reverse().map((w) => ({
@@ -3219,10 +3243,15 @@ const FUSION_PRESETS = [
               getVal: (cand) => r.scores[cand]
             }));
 
-      const rowsHtml = items
-        .filter((it) => !q || it.sondeur.toLowerCase().includes(q) || String(it.dateLabel || it.date).toLowerCase().includes(q) || it.date.includes(q))
-        .map((row) => {
-          const rowValues = seriesList.map((s) => {
+      const rowEntries = items
+        .filter((it) =>
+          !q ||
+          it.sondeur.toLowerCase().includes(q) ||
+          String(it.dateLabel || it.date).toLowerCase().includes(q) ||
+          it.date.includes(q)
+        )
+        .map((row, originalIndex) => {
+          const values = displaySeries.map((s) => {
             let val = null;
             if (!s.isFusion) {
               val = applyReportPct(row.getVal(s.name), getCandidateReportPct(s.name));
@@ -3245,8 +3274,48 @@ const FUSION_PRESETS = [
             }
             return { series: s, val };
           });
+          return { row, values, originalIndex };
+        });
 
-          const rankedCandidates = rowValues
+      // Les en-têtes trient les lignes : texte alphabétiquement, nombres numériquement.
+      const sortState = appState.tableauSort || { key: null, direction: null };
+      if (sortState.key && sortState.direction) {
+        const getSortValue = (entry) => {
+          if (sortState.key === "date") return entry.row.date || "";
+          if (sortState.key === "sondeur") return entry.row.sondeur || "";
+          if (sortState.key === "sample") return entry.row.sample;
+          if (sortState.key.startsWith("series:")) {
+            const seriesId = sortState.key.slice("series:".length);
+            return entry.values.find(({ series }) => series.id === seriesId)?.val ?? null;
+          }
+          return null;
+        };
+
+        rowEntries.sort((a, b) => {
+          const valueA = getSortValue(a);
+          const valueB = getSortValue(b);
+          const missingA = valueA === null || valueA === undefined || valueA === "";
+          const missingB = valueB === null || valueB === undefined || valueB === "";
+          if (missingA || missingB) {
+            if (missingA !== missingB) return missingA ? 1 : -1;
+            return a.originalIndex - b.originalIndex;
+          }
+
+          let comparison = 0;
+          if (sortState.key === "sample") {
+            comparison = String(valueA).localeCompare(String(valueB), "fr", { numeric: true, sensitivity: "base" });
+          } else if (sortState.key.startsWith("series:")) {
+            comparison = Number(valueA) - Number(valueB);
+          } else {
+            comparison = String(valueA).localeCompare(String(valueB), "fr", { numeric: true, sensitivity: "base" });
+          }
+          return (sortState.direction === "desc" ? -comparison : comparison) || a.originalIndex - b.originalIndex;
+        });
+      }
+
+      const rowsHtml = rowEntries
+        .map(({ row, values }) => {
+          const rankedCandidates = values
             .filter(({ series, val }) =>
               !series.isFusion && typeof val === "number" && Number.isFinite(val)
             )
@@ -3260,7 +3329,7 @@ const FUSION_PRESETS = [
                 .filter(({ val }) => val >= secondScore)
                 .map(({ series }) => series.id);
 
-          const cellsHtml = rowValues
+          const cellsHtml = values
             .map(({ series, val }) => {
               const isTopCandidate = !series.isFusion && topCandidateIds.includes(series.id);
               const cellStyle = isTopCandidate ? ` style="${getTopCandidateCellStyle(series.color)}"` : "";
@@ -3282,16 +3351,30 @@ const FUSION_PRESETS = [
         })
         .join("");
 
+      const sortHeader = (key, label, align = "left") => {
+        const active = sortState.key === key;
+        const direction = active ? sortState.direction : null;
+        const arrow = direction === "asc" ? "▲" : direction === "desc" ? "▼" : "↕";
+        const ariaSort = direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none";
+        return `<th class="py-2 px-3 font-semibold ${align === "right" ? "text-right" : "text-left"}" aria-sort="${ariaSort}">
+          <button type="button" data-tableau-sort-key="${escapeHtml(key)}"
+            class="inline-flex items-center gap-1 whitespace-nowrap hover:text-blue-700 transition cursor-pointer"
+            title="Trier ${escapeHtml(label)} ${direction === "asc" ? "par ordre décroissant" : "par ordre croissant"}">
+            ${label}<span class="text-[9px] ${active ? "text-blue-700" : "text-slate-300"}" aria-hidden="true">${arrow}</span>
+          </button>
+        </th>`;
+      };
+
       container.innerHTML = `
         <div class="overflow-x-auto max-h-[430px] border border-slate-200 rounded-lg">
           <table class="min-w-full text-left border-collapse text-xs">
             <thead class="bg-slate-50 sticky top-0 z-10 border-b border-slate-200">
               <tr>
-                <th class="py-2 px-3 font-semibold text-slate-600">Date</th>
-                <th class="py-2 px-3 font-semibold text-slate-600">Sondeur</th>
-                <th class="py-2 px-3 font-semibold text-slate-600">Échantillon</th>
-                ${seriesList
-                  .map((s) => `<th class="py-2 px-3 font-semibold text-slate-800">${s.name}${s.isFusion ? " [F]" : ""}</th>`)
+                ${sortHeader("date", "Date")}
+                ${sortHeader("sondeur", "Sondeur")}
+                ${sortHeader("sample", "Échantillon")}
+                ${displaySeries
+                  .map((s) => sortHeader(`series:${s.id}`, `${escapeHtml(s.name)}${s.isFusion ? " [F]" : ""}`, "right"))
                   .join("")}
               </tr>
             </thead>
@@ -3299,9 +3382,21 @@ const FUSION_PRESETS = [
           </table>
         </div>
       `;
+
+      container.querySelectorAll("[data-tableau-sort-key]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const key = button.dataset.tableauSortKey;
+          const current = appState.tableauSort || { key: null, direction: null };
+          appState.tableauSort = {
+            key,
+            direction: current.key === key && current.direction === "asc" ? "desc" : "asc"
+          };
+          renderAll();
+        });
+      });
     }
 
-    function renderSummaryTable(seriesList) {
+        function renderSummaryTable(seriesList) {
       const tbody = document.getElementById("summaryTableBody");
       const maxObserved = Math.max(0, ...seriesList.map((series) => series.maxWin ?? 0));
       const rangeCeiling = Math.max(15, Math.ceil(maxObserved / 5) * 5);
