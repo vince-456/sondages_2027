@@ -1589,6 +1589,34 @@ const FUSION_PRESETS = [
       return { startDate: start.toISOString().slice(0, 10), endDate };
     }
 
+    function formatFrenchIsoDate(isoDate, options = { day: "numeric", month: "long", year: "numeric" }) {
+      if (!isoDate) return "";
+      const date = new Date(`${isoDate}T00:00:00Z`);
+      if (Number.isNaN(date.getTime())) return String(isoDate);
+      return new Intl.DateTimeFormat("fr-FR", { ...options, timeZone: "UTC" }).format(date);
+    }
+
+    function formatFrenchWaveDateRange(startDate, endDate) {
+      if (!startDate) return formatFrenchIsoDate(endDate);
+      if (!endDate || startDate === endDate) return formatFrenchIsoDate(startDate);
+
+      const start = new Date(`${startDate}T00:00:00Z`);
+      const end = new Date(`${endDate}T00:00:00Z`);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+        return `${startDate} – ${endDate}`;
+      }
+
+      const sameYear = start.getUTCFullYear() === end.getUTCFullYear();
+      const sameMonth = sameYear && start.getUTCMonth() === end.getUTCMonth();
+      const startOptions = sameMonth
+        ? { day: "numeric" }
+        : sameYear
+        ? { day: "numeric", month: "long" }
+        : { day: "numeric", month: "long", year: "numeric" };
+
+      return `Du ${formatFrenchIsoDate(startDate, startOptions)} au ${formatFrenchIsoDate(endDate)}`;
+    }
+
     function parsePollingCSV(csvText, sourceName = "sondages_1er_tour_2027.csv") {
       try {
         const lines = csvText
@@ -1640,10 +1668,11 @@ const FUSION_PRESETS = [
             }
           }
 
-          const periodKey = period
-            ? `${period.startDate}__${period.endDate}`
-            : `unknown__${dateLabel.toLowerCase().replace(/\s+/g, " ").trim()}`;
-          const waveKey = `${periodKey}__${sondeur}`;
+          // Une vague correspond à tous les sondages qui se terminent le même jour,
+          // quel que soit leur institut ou leur date de début.
+          const waveKey = isoDate
+            ? `date__${isoDate}`
+            : `unknown__${dateLabel.toLowerCase().replace(/\s+/g, " ").trim()}__${sondeur}`;
           // Chaque ligne CSV est une unité de sondage indépendante pour le filtrage.
           // rowIndex est unique : deux lignes identiques en date, institut ou échantillon
           // restent deux entrées distinctes.
@@ -1672,9 +1701,10 @@ const FUSION_PRESETS = [
               waveKey: r.waveKey,
               date: r.date,
               timestamp: r.timestamp,
-              dateLabel: r.dateLabel,
+              dateLabel: "",
               year: r.year,
-              sondeur: r.sondeur,
+              sondeur: "",
+              instituts: new Set(),
               periodStart: r.periodStart,
               periodEnd: r.periodEnd,
               sampleSizes: [],
@@ -1685,6 +1715,13 @@ const FUSION_PRESETS = [
           }
           const wave = waveMap.get(r.waveKey);
           wave.scenarios.push(r);
+          if (r.sondeur) wave.instituts.add(r.sondeur);
+          if (r.periodStart && (!wave.periodStart || r.periodStart < wave.periodStart)) {
+            wave.periodStart = r.periodStart;
+          }
+          if (r.periodEnd && (!wave.periodEnd || r.periodEnd > wave.periodEnd)) {
+            wave.periodEnd = r.periodEnd;
+          }
           if (r.sample !== null && !wave.sampleSizes.includes(r.sample)) {
             wave.sampleSizes.push(r.sample);
           }
@@ -1693,6 +1730,12 @@ const FUSION_PRESETS = [
         const waves = Array.from(waveMap.values()).sort((a, b) => a.timestamp - b.timestamp);
         for (const w of waves) {
           w.sampleSizes.sort((a, b) => a - b);
+          w.instituts = Array.from(w.instituts).sort((a, b) => a.localeCompare(b, "fr"));
+          w.institutCount = w.instituts.length;
+          // La colonne de détail conserve les noms des instituts, mais l'infobulle reste agrégée.
+          w.sondeur = w.instituts.join(" / ");
+          w.dateLabel = formatFrenchWaveDateRange(w.periodStart, w.periodEnd || w.date);
+          w.surveyCount = w.scenarios.length;
           w.minScores = {};
           w.maxScores = {};
           for (const cand of candidates) {
@@ -2108,30 +2151,46 @@ const FUSION_PRESETS = [
     function buildWaveSummariesFromRows(sourceRows) {
       const waveMap = new Map();
       for (const row of sourceRows) {
-        if (!waveMap.has(row.waveKey)) {
-          waveMap.set(row.waveKey, {
-            waveKey: row.waveKey,
-            date: row.date,
+        // Le filtrage est effectué sur les sondages individuels AVANT ce regroupement.
+        // Tous les instituts ayant la même date de fin alimentent ensuite une seule moyenne.
+        const waveKey = row.date || row.periodEnd || row.waveKey;
+        if (!waveMap.has(waveKey)) {
+          waveMap.set(waveKey, {
+            waveKey,
+            date: row.date || row.periodEnd,
             timestamp: row.timestamp,
-            dateLabel: row.dateLabel,
+            dateLabel: "",
             year: row.year,
-            sondeur: row.sondeur,
-            periodStart: row.periodStart,
-            periodEnd: row.periodEnd,
+            sondeur: "",
+            instituts: new Set(),
+            periodStart: row.periodStart || row.date,
+            periodEnd: row.periodEnd || row.date,
             sampleSizes: [],
             scenarios: [],
             avgScores: {},
             testedCount: {}
           });
         }
-        const wave = waveMap.get(row.waveKey);
+        const wave = waveMap.get(waveKey);
         wave.scenarios.push(row);
+        if (row.sondeur) wave.instituts.add(row.sondeur);
+        if (row.periodStart && (!wave.periodStart || row.periodStart < wave.periodStart)) {
+          wave.periodStart = row.periodStart;
+        }
+        if (row.periodEnd && (!wave.periodEnd || row.periodEnd > wave.periodEnd)) {
+          wave.periodEnd = row.periodEnd;
+        }
         if (row.sample !== null && !wave.sampleSizes.includes(row.sample)) wave.sampleSizes.push(row.sample);
       }
 
       const rebuiltWaves = Array.from(waveMap.values()).sort((a, b) => a.timestamp - b.timestamp);
       for (const wave of rebuiltWaves) {
         wave.sampleSizes.sort((a, b) => a - b);
+        wave.instituts = Array.from(wave.instituts).sort((a, b) => a.localeCompare(b, "fr"));
+        wave.institutCount = wave.instituts.length;
+        wave.sondeur = wave.instituts.join(" / ");
+        wave.dateLabel = formatFrenchWaveDateRange(wave.periodStart, wave.periodEnd || wave.date);
+        wave.surveyCount = wave.scenarios.length;
         wave.minScores = {};
         wave.maxScores = {};
         for (const candidate of appState.dataset.candidates) {
@@ -3095,16 +3154,23 @@ const FUSION_PRESETS = [
           ? matchedRows
               .map((row) => `<th class="py-1 px-1.5 text-right font-semibold text-slate-600 whitespace-nowrap">${row.sondeur}<div class="text-[9px] font-normal text-slate-400">${row.dateLabel}</div></th>`)
               .join("")
-          : dayWaves
-              .map((w) => `<th class="py-1 px-1.5 text-right font-semibold text-slate-600 whitespace-nowrap">${w.sondeur}<div class="text-[9px] font-normal text-slate-400">${w.dateLabel}</div></th>`)
-              .join("");
+          : dayWaves.length > 0
+          ? `<th class="py-1 px-1.5 text-right font-semibold text-slate-600 whitespace-nowrap">Moyenne</th>`
+          : "";
         const surveyCount = isRawMode
           ? matchedRows.length
           : dayWaves.reduce((count, wave) => count + wave.scenarios.length, 0);
-        const surveyCountLabel =
-          isRawMode && matchedRawSurveyCount > matchedRows.length
+        const instituteCount = isRawMode
+          ? 0
+          : new Set(dayWaves.flatMap((wave) => wave.instituts || [])).size;
+        const surveyCountLabel = isRawMode
+          ? matchedRawSurveyCount > matchedRows.length
             ? `${matchedRows.length} affichés / ${matchedRawSurveyCount} sondages`
-            : `${surveyCount} sondage(s)`;
+            : `${surveyCount} sondage(s)`
+          : `${surveyCount} sondage(s) / ${instituteCount} instituts`;
+        const waveDateLabel = !isRawMode && dayWaves.length > 0
+          ? dayWaves[0].dateLabel || formatFrenchWaveDateRange(dayWaves[0].periodStart, dayWaves[0].periodEnd || dayWaves[0].date)
+          : "";
 
         const bodyRows = rowsData
           .map((r) => {
@@ -3134,7 +3200,8 @@ const FUSION_PRESETS = [
           .join("");
 
         hoverPopover.innerHTML = `
-          <div class="flex items-center gap-2 pb-1.5 mb-1 border-b border-slate-200">
+          <div class="flex flex-col items-start gap-1 pb-1.5 mb-1 border-b border-slate-200">
+            ${!isRawMode && waveDateLabel ? `<div class="font-semibold text-slate-800">${escapeHtml(waveDateLabel)}</div>` : ""}
             <span class="text-[10px] font-mono text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">${surveyCountLabel}</span>
           </div>
           ${
@@ -3297,7 +3364,7 @@ const FUSION_PRESETS = [
           ? [...filteredWaves].reverse().map((w) => ({
               date: w.date,
               dateLabel: w.dateLabel || w.date,
-              sondeur: w.sondeur,
+              sondeur: w.sondeur || "",
               sample: w.sampleSizes.length > 0 ? w.sampleSizes.join(" / ") : null,
               scenarios: w.scenarios,
               getVal: (cand) => w[scoreField][cand]
@@ -3435,7 +3502,7 @@ const FUSION_PRESETS = [
             <thead class="bg-slate-50 sticky top-0 z-10 border-b border-slate-200">
               <tr>
                 ${sortHeader("date", "Date")}
-                ${sortHeader("sondeur", "Sondeur")}
+                ${sortHeader("sondeur", appState.aggregationMode === "raw" ? "Sondeur" : "Instituts")}
                 ${sortHeader("sample", "Échantillon")}
                 ${displaySeries
                   .map((s) => sortHeader(`series:${s.id}`, `${escapeHtml(s.name)}${s.isFusion ? " [F]" : ""}`, "left"))
