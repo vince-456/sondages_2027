@@ -427,7 +427,7 @@
         top: calc(5rem + env(safe-area-inset-top, 0px));
         left: auto;
         right: 2.85rem;
-        width: min(32rem, calc(100vw - 3.5rem));
+        width: min(32rem, calc(100vw - 6.5rem));
         max-height: calc(100dvh - 6rem);
         z-index: 45;
         overflow: visible;
@@ -472,7 +472,7 @@
         pointer-events: none;
       }
 
-      /* La languette traverse toute la largeur du panneau pendant son ouverture. */
+      /* La languette est toujours accessible : à droite fermé, à gauche ouvert. */
       #toggleDrawerBtn {
         top: 1.75rem;
         left: -2.15rem;
@@ -485,8 +485,7 @@
           left 680ms cubic-bezier(0.22, 1, 0.36, 1),
           background-color 180ms ease,
           color 180ms ease,
-          box-shadow 220ms ease,
-          transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+          box-shadow 220ms ease;
       }
 
       #sideDrawer[aria-expanded="false"] #toggleDrawerBtn {
@@ -498,9 +497,8 @@
         flex-direction: column;
         gap: 0;
         border: 1px solid #cbd5e1;
-        border-right: 0;
+        border-left: 0;
         border-radius: 0 0.85rem 0.85rem 0;
-        transform: none;
       }
 
       #sideDrawer[aria-expanded="true"] #toggleDrawerBtn {
@@ -512,16 +510,15 @@
         border: 1px solid #cbd5e1;
         border-right: 0;
         border-radius: 0.85rem 0 0 0.85rem;
-        transform: none;
       }
 
-      /* Le sens de la flèche s'inverse avec le côté où se trouve la languette. */
+      /* Fermé : la flèche pointe vers la gauche. Ouvert : vers la droite. */
       #sideDrawer[aria-expanded="false"] #toggleDrawerBtn svg {
-        transform: none;
+        transform: rotate(180deg);
       }
 
       #sideDrawer[aria-expanded="true"] #toggleDrawerBtn svg {
-        transform: rotate(180deg);
+        transform: none;
       }
 
       #drawerBackdrop {
@@ -3897,15 +3894,13 @@ const FUSION_PRESETS = [
       // Mobile: interactions de type graphique financier :
       // - appui/glissement à un doigt = inspection, puis déplacement si zoomé ;
       // - pincement à deux doigts = zoom temporel réel, validé à la fin du geste.
-      let mobilePointers = new Map();
+      // Gestes tactiles mobiles : Touch Events pour capter de façon fiable les deux doigts.
+      let activeTouches = new Map();
       let mobilePinch = null;
       let mobileSingleGesture = null;
       let ignoreSyntheticMouseUntil = 0;
 
-      const getPointerDistance = (first, second) => Math.hypot(
-        second.x - first.x,
-        second.y - first.y
-      );
+      const getTouchXDistance = (first, second) => Math.abs(second.clientX - first.clientX);
 
       const clearMobileTooltip = () => {
         touchTooltipPinned = false;
@@ -3919,87 +3914,98 @@ const FUSION_PRESETS = [
         svgEl.style.transition = "";
       };
 
-      svgEl.addEventListener("pointerdown", (event) => {
-        if (!isMobileChart || event.pointerType !== "touch") return;
+      const getTouchAt = (touches, identifier) =>
+        Array.from(touches).find((touch) => touch.identifier === identifier) || null;
+
+      svgEl.addEventListener("touchstart", (event) => {
+        if (!isMobileChart) return;
         event.preventDefault();
         ignoreSyntheticMouseUntil = Date.now() + 1200;
 
-        mobilePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-        try { svgEl.setPointerCapture(event.pointerId); } catch (_) {}
+        Array.from(event.changedTouches).forEach((touch) => {
+          activeTouches.set(touch.identifier, { clientX: touch.clientX, clientY: touch.clientY });
+        });
 
-        if (mobilePointers.size >= 2) {
-          const active = Array.from(mobilePointers.values()).slice(0, 2);
+        if (activeTouches.size >= 2) {
+          const ids = Array.from(activeTouches.keys()).slice(0, 2);
+          const first = getTouchAt(event.touches, ids[0]) || activeTouches.get(ids[0]);
+          const second = getTouchAt(event.touches, ids[1]) || activeTouches.get(ids[1]);
           const rect = svgEl.getBoundingClientRect();
-          const centerX = (active[0].x + active[1].x) / 2;
-          const centerY = (active[0].y + active[1].y) / 2;
-          const centerSvgX = rect.width
-            ? ((centerX - rect.left) / rect.width) * SVG_W
-            : SVG_W / 2;
-
-          // Si un déplacement horizontal était déjà en cours, le pincement
-          // repart de cette fenêtre visuelle plutôt que de revenir en arrière.
+          const centerX = (first.clientX + second.clientX) / 2;
+          const centerSvgX = rect.width ? ((centerX - rect.left) / rect.width) * SVG_W : SVG_W / 2;
           const baseWindow = panOriginSvgX !== null
             ? applyPanVisual(currentDeltaSvgX)
             : { previewStart: startTs, previewEnd: endTs };
+
           panOriginSvgX = null;
           currentDeltaSvgX = 0;
-
           mobilePinch = {
-            initialDistance: Math.max(1, getPointerDistance(active[0], active[1])),
-            currentDistance: Math.max(1, getPointerDistance(active[0], active[1])),
+            ids,
+            initialDistance: Math.max(1, getTouchXDistance(first, second)),
+            currentDistance: Math.max(1, getTouchXDistance(first, second)),
             anchorRatio: Math.max(0, Math.min(1, (centerSvgX - PAD.left) / INNER_W)),
             originX: centerX - rect.left,
-            originY: centerY - rect.top,
             baseStartTs: baseWindow.previewStart,
             baseSpanMs: Math.max(1, baseWindow.previewEnd - baseWindow.previewStart)
           };
           mobileSingleGesture = null;
           svgEl.style.transition = "none";
-          svgEl.style.transformOrigin = `${mobilePinch.originX}px ${mobilePinch.originY}px`;
+          svgEl.style.transformOrigin = `${mobilePinch.originX}px center`;
           clearMobileTooltip();
           return;
         }
 
-        if (mobilePointers.size === 1) {
+        if (activeTouches.size === 1) {
+          const touch = event.changedTouches[0];
           mobileSingleGesture = {
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            lastY: event.clientY,
-            startSvgX: toSvgX(event.clientX),
+            identifier: touch.identifier,
+            startX: touch.clientX,
+            startY: touch.clientY,
+            lastY: touch.clientY,
+            startSvgX: toSvgX(touch.clientX),
             isPanning: false,
             isScrolling: false
           };
           touchTooltipPinned = true;
           updateHoverDayTable({
-            clientX: event.clientX,
-            clientY: event.clientY,
+            clientX: touch.clientX,
+            clientY: touch.clientY,
             pointerType: "touch"
           });
         }
-      });
+      }, { passive: false });
 
-      svgEl.addEventListener("pointermove", (event) => {
-        if (!isMobileChart || event.pointerType !== "touch" || !mobilePointers.has(event.pointerId)) return;
+      svgEl.addEventListener("touchmove", (event) => {
+        if (!isMobileChart) return;
         event.preventDefault();
-        mobilePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
-        if (mobilePinch && mobilePointers.size >= 2) {
-          const active = Array.from(mobilePointers.values()).slice(0, 2);
-          mobilePinch.currentDistance = Math.max(1, getPointerDistance(active[0], active[1]));
-          const scale = Math.max(0.55, Math.min(3.5, mobilePinch.currentDistance / mobilePinch.initialDistance));
-          svgEl.style.transform = `scale(${scale})`;
+        Array.from(event.touches).forEach((touch) => {
+          if (activeTouches.has(touch.identifier)) {
+            activeTouches.set(touch.identifier, { clientX: touch.clientX, clientY: touch.clientY });
+          }
+        });
+
+        if (mobilePinch && activeTouches.size >= 2) {
+          const first = getTouchAt(event.touches, mobilePinch.ids[0]);
+          const second = getTouchAt(event.touches, mobilePinch.ids[1]);
+          if (!first || !second) return;
+
+          mobilePinch.currentDistance = Math.max(1, getTouchXDistance(first, second));
+          const scaleX = Math.max(0.12, Math.min(4, mobilePinch.initialDistance / mobilePinch.currentDistance));
+          svgEl.style.transform = `scaleX(${scaleX})`;
           return;
         }
 
-        if (!mobileSingleGesture || mobileSingleGesture.pointerId !== event.pointerId) return;
+        if (!mobileSingleGesture) return;
+        const touch = getTouchAt(event.touches, mobileSingleGesture.identifier);
+        if (!touch) return;
 
-        const deltaX = event.clientX - mobileSingleGesture.startX;
-        const deltaY = event.clientY - mobileSingleGesture.startY;
+        const deltaX = touch.clientX - mobileSingleGesture.startX;
+        const deltaY = touch.clientY - mobileSingleGesture.startY;
         const withinPlot = mobileSingleGesture.startSvgX >= PAD.left &&
           mobileSingleGesture.startSvgX <= PAD.left + INNER_W;
 
-        // Garde le défilement vertical de la page possible malgré touch-action:none.
+        // Défilement vertical de la page à un doigt.
         if (
           !mobileSingleGesture.isPanning &&
           !mobileSingleGesture.isScrolling &&
@@ -4009,11 +4015,10 @@ const FUSION_PRESETS = [
           mobileSingleGesture.isScrolling = true;
           clearMobileTooltip();
         }
-
         if (mobileSingleGesture.isScrolling) {
-          const scrollDelta = mobileSingleGesture.lastY - event.clientY;
+          const scrollDelta = mobileSingleGesture.lastY - touch.clientY;
           if (scrollDelta) window.scrollBy(0, scrollDelta);
-          mobileSingleGesture.lastY = event.clientY;
+          mobileSingleGesture.lastY = touch.clientY;
           return;
         }
 
@@ -4021,8 +4026,8 @@ const FUSION_PRESETS = [
           !mobileSingleGesture.isPanning &&
           isZoomed &&
           withinPlot &&
-          Math.abs(deltaX) > 12 &&
-          Math.abs(deltaX) > Math.abs(deltaY) * 1.2
+          Math.abs(deltaX) > 8 &&
+          Math.abs(deltaX) > Math.abs(deltaY) * 1.15
         ) {
           mobileSingleGesture.isPanning = true;
           panOriginSvgX = PAD.left + INNER_W / 2;
@@ -4031,18 +4036,15 @@ const FUSION_PRESETS = [
         }
 
         if (mobileSingleGesture.isPanning) {
-          // Le point sous le doigt est amené au centre du tracé.
-          // En déplaçant le doigt, on parcourt ainsi l'axe X sans viser une zone précise.
           const centerPlotSvgX = PAD.left + INNER_W / 2;
-          currentDeltaSvgX = centerPlotSvgX - toSvgX(event.clientX);
+          currentDeltaSvgX = centerPlotSvgX - toSvgX(touch.clientX);
           const previewWindow = applyPanVisual(currentDeltaSvgX);
           const rect = svgEl.getBoundingClientRect();
           const centerClientX = rect.left + (centerPlotSvgX / SVG_W) * rect.width;
-
           touchTooltipPinned = true;
           updateHoverDayTable({
             clientX: centerClientX,
-            clientY: event.clientY,
+            clientY: touch.clientY,
             pointerType: "touch"
           }, {
             startTs: previewWindow.previewStart,
@@ -4051,63 +4053,58 @@ const FUSION_PRESETS = [
         } else {
           touchTooltipPinned = true;
           updateHoverDayTable({
-            clientX: event.clientX,
-            clientY: event.clientY,
+            clientX: touch.clientX,
+            clientY: touch.clientY,
             pointerType: "touch"
           });
         }
-        mobileSingleGesture.lastY = event.clientY;
-      });
+        mobileSingleGesture.lastY = touch.clientY;
+      }, { passive: false });
 
-      const finishMobilePointer = (event) => {
-        if (event.pointerType !== "touch" || !mobilePointers.has(event.pointerId)) return;
-        mobilePointers.delete(event.pointerId);
+      const finishMobileTouches = (event) => {
+        if (!isMobileChart) return;
+        const ended = Array.from(event.changedTouches);
+        ended.forEach((touch) => activeTouches.delete(touch.identifier));
 
         if (mobilePinch) {
           const pinch = mobilePinch;
+          const pinchFinished = !event.touches.length;
+          if (!pinchFinished) return;
+
           mobilePinch = null;
           mobileSingleGesture = null;
           resetPinchPreview();
           clearMobileTooltip();
 
-          const shouldApplyPinch = event.type === "pointerup";
-          mobilePointers.clear();
-          if (shouldApplyPinch) {
-            const distance = Math.max(1, pinch.currentDistance);
-            const factor = pinch.initialDistance / distance;
+          if (event.type === "touchend") {
+            const factor = pinch.initialDistance / Math.max(1, pinch.currentDistance);
             const nextSpan = pinch.baseSpanMs * factor;
             const anchorTs = pinch.baseStartTs + pinch.anchorRatio * pinch.baseSpanMs;
             const nextStartTs = anchorTs - pinch.anchorRatio * nextSpan;
             applyDateWindow(nextStartTs, nextStartTs + nextSpan);
           }
+          activeTouches.clear();
           return;
         }
 
-        if (mobileSingleGesture?.pointerId === event.pointerId) {
+        if (mobileSingleGesture && ended.some((touch) => touch.identifier === mobileSingleGesture.identifier)) {
           const wasPanning = mobileSingleGesture.isPanning;
           mobileSingleGesture = null;
-
           if (wasPanning) {
-            if (event.type === "pointerup") {
-              const centerPlotSvgX = PAD.left + INNER_W / 2;
-              currentDeltaSvgX = centerPlotSvgX - toSvgX(event.clientX);
-              applyPanVisual(currentDeltaSvgX);
-            }
-            // Commit aussi en cas d'annulation pour ne pas laisser le SVG décalé.
+            // commitPan récupère la dernière translation visuelle avant le rerendu.
             commitPan();
           } else {
             clearMobileTooltip();
           }
         }
-
-        if (mobilePointers.size === 0) {
+        if (!event.touches.length) {
+          activeTouches.clear();
           clearMobileTooltip();
         }
       };
 
-      svgEl.addEventListener("pointerup", finishMobilePointer);
-      svgEl.addEventListener("pointercancel", finishMobilePointer);
-      svgEl.addEventListener("lostpointercapture", finishMobilePointer);
+      svgEl.addEventListener("touchend", finishMobileTouches, { passive: false });
+      svgEl.addEventListener("touchcancel", finishMobileTouches, { passive: false });
 
       svgEl.addEventListener("mouseup", commitPan);
       svgEl.addEventListener("mouseleave", () => {
