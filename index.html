@@ -421,13 +421,14 @@
         transform: rotate(180deg);
       }
 
-      /* Mobile only: le drawer reste à droite et entre depuis la droite. */
+      /* Mobile et tablette : volet fixé au bord droit, sans marge extérieure.
+         Le bouton fermé est aligné sur le même bord ; ouvert, il reste accessible à gauche. */
       #sideDrawer {
         position: fixed;
         top: calc(5rem + env(safe-area-inset-top, 0px));
         left: auto;
-        right: 2.85rem;
-        width: min(32rem, calc(100vw - 6.5rem));
+        right: 0;
+        width: min(32rem, calc(100vw - 2.2rem));
         max-height: calc(100dvh - 6rem);
         z-index: 45;
         overflow: visible;
@@ -441,10 +442,14 @@
         overflow-x: hidden;
         overflow-y: auto;
         overscroll-behavior: contain;
-        pointer-events: auto;
+        pointer-events: none;
         box-shadow: 0 12px 36px rgb(15 23 42 / 18%);
         transform-origin: right center;
-        transform: translateX(0);
+        transform: translateX(calc(100% + 2.2rem));
+        opacity: 0;
+        transition:
+          opacity 220ms ease,
+          transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       #sideDrawer[aria-expanded="true"] {
@@ -457,22 +462,13 @@
         overflow-y: auto;
         opacity: 1;
         transform: translateX(0);
+        pointer-events: auto;
       }
 
       #sideDrawer[aria-expanded="false"] {
-        height: auto;
-        min-height: 0;
-      }
-
-      #sideDrawer[aria-expanded="false"] .drawer-content {
-        display: block;
-        max-height: calc(100dvh - 6rem);
-        opacity: 0;
-        transform: translateX(calc(100% + 3rem));
         pointer-events: none;
       }
 
-      /* La languette est toujours accessible : à droite fermé, à gauche ouvert. */
       #toggleDrawerBtn {
         top: 1.75rem;
         left: -2.15rem;
@@ -482,25 +478,27 @@
         transform: none;
         pointer-events: auto;
         transition:
-          left 680ms cubic-bezier(0.22, 1, 0.36, 1),
           background-color 180ms ease,
           color 180ms ease,
           box-shadow 220ms ease;
       }
 
+      /* Fermé : languette à l'extrémité droite de l'écran, sans retrait. */
       #sideDrawer[aria-expanded="false"] #toggleDrawerBtn {
         top: 1.75rem;
-        left: calc(100% - 0.05rem);
-        right: auto;
+        left: auto;
+        right: 0;
         width: 2.2rem;
         height: 4.25rem;
         flex-direction: column;
         gap: 0;
         border: 1px solid #cbd5e1;
         border-left: 0;
-        border-radius: 0 0.85rem 0.85rem 0;
+        border-radius: 0.85rem 0 0 0.85rem;
+        box-shadow: -5px 4px 15px rgb(15 23 42 / 9%);
       }
 
+      /* Ouvert : la languette dépasse juste à gauche du panneau. */
       #sideDrawer[aria-expanded="true"] #toggleDrawerBtn {
         top: 1.75rem;
         left: -2.15rem;
@@ -512,13 +510,37 @@
         border-radius: 0.85rem 0 0 0.85rem;
       }
 
-      /* Fermé : la flèche pointe vers la gauche. Ouvert : vers la droite. */
       #sideDrawer[aria-expanded="false"] #toggleDrawerBtn svg {
         transform: rotate(180deg);
       }
 
       #sideDrawer[aria-expanded="true"] #toggleDrawerBtn svg {
         transform: none;
+      }
+
+      /* Avant le premier rendu JS, afficher directement l'état mobile fermé.
+         Cela évite le flash où le panneau apparaît ouvert pendant le chargement du CSV. */
+      html:not(.drawer-layout-ready) #sideDrawer {
+        width: 2.2rem;
+      }
+
+      html:not(.drawer-layout-ready) #sideDrawer .drawer-content {
+        display: none !important;
+      }
+
+      html:not(.drawer-layout-ready) #sideDrawer #toggleDrawerBtn {
+        top: 1.75rem;
+        left: auto;
+        right: 0;
+        width: 2.2rem;
+        height: 4.25rem;
+        border: 1px solid #cbd5e1;
+        border-left: 0;
+        border-radius: 0.85rem 0 0 0.85rem;
+      }
+
+      html:not(.drawer-layout-ready) #sideDrawer #toggleDrawerBtn svg {
+        transform: rotate(180deg);
       }
 
       #drawerBackdrop {
@@ -2443,6 +2465,7 @@ const FUSION_PRESETS = [
       const backdrop = document.getElementById("drawerBackdrop");
       const drawerContent = drawer?.querySelector(".drawer-content");
       if (!drawer || !toggle || !workspace) return;
+      document.documentElement.classList.add("drawer-layout-ready");
       const isMobile = window.matchMedia("(max-width: 1279px)").matches;
       if (drawerContent) drawerContent.inert = isMobile && !appState.drawerVisible;
       drawer.setAttribute("aria-expanded", String(appState.drawerVisible));
@@ -3891,16 +3914,19 @@ const FUSION_PRESETS = [
         renderAll();
       };
 
-      // Mobile: interactions de type graphique financier :
-      // - appui/glissement à un doigt = inspection, puis déplacement si zoomé ;
-      // - pincement à deux doigts = zoom temporel réel, validé à la fin du geste.
-      // Gestes tactiles mobiles : Touch Events pour capter de façon fiable les deux doigts.
+      // Gestes mobiles inspirés des graphiques financiers :
+      // - deux doigts : zoom temporel ancré au milieu du pincement ;
+      // - un doigt : inspection, puis déplacement horizontal si le graphique est zoomé ;
+      // - un glissement vertical : défilement normal de la page.
+      // Les événements sont écoutés sur le conteneur pour capter aussi les gestes
+      // qui commencent sur la bulle d'information superposée au SVG.
       let activeTouches = new Map();
       let mobilePinch = null;
       let mobileSingleGesture = null;
       let ignoreSyntheticMouseUntil = 0;
 
-      const getTouchXDistance = (first, second) => Math.abs(second.clientX - first.clientX);
+      const getTouchDistance = (first, second) =>
+        Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY);
 
       const clearMobileTooltip = () => {
         touchTooltipPinned = false;
@@ -3917,46 +3943,56 @@ const FUSION_PRESETS = [
       const getTouchAt = (touches, identifier) =>
         Array.from(touches).find((touch) => touch.identifier === identifier) || null;
 
-      svgEl.addEventListener("touchstart", (event) => {
+      const rememberTouches = (touches) => {
+        activeTouches.clear();
+        Array.from(touches).forEach((touch) => {
+          activeTouches.set(touch.identifier, {
+            clientX: touch.clientX,
+            clientY: touch.clientY
+          });
+        });
+      };
+
+      chartWrapper.addEventListener("touchstart", (event) => {
         if (!isMobileChart) return;
         event.preventDefault();
         ignoreSyntheticMouseUntil = Date.now() + 1200;
+        rememberTouches(event.touches);
 
-        Array.from(event.changedTouches).forEach((touch) => {
-          activeTouches.set(touch.identifier, { clientX: touch.clientX, clientY: touch.clientY });
-        });
+        if (event.touches.length >= 2) {
+          if (!mobilePinch) {
+            const first = event.touches[0];
+            const second = event.touches[1];
+            const rect = svgEl.getBoundingClientRect();
+            const centerX = (first.clientX + second.clientX) / 2;
+            const centerSvgX = rect.width
+              ? ((centerX - rect.left) / rect.width) * SVG_W
+              : SVG_W / 2;
+            const baseWindow = panOriginSvgX !== null
+              ? applyPanVisual(currentDeltaSvgX)
+              : { previewStart: startTs, previewEnd: endTs };
 
-        if (activeTouches.size >= 2) {
-          const ids = Array.from(activeTouches.keys()).slice(0, 2);
-          const first = getTouchAt(event.touches, ids[0]) || activeTouches.get(ids[0]);
-          const second = getTouchAt(event.touches, ids[1]) || activeTouches.get(ids[1]);
-          const rect = svgEl.getBoundingClientRect();
-          const centerX = (first.clientX + second.clientX) / 2;
-          const centerSvgX = rect.width ? ((centerX - rect.left) / rect.width) * SVG_W : SVG_W / 2;
-          const baseWindow = panOriginSvgX !== null
-            ? applyPanVisual(currentDeltaSvgX)
-            : { previewStart: startTs, previewEnd: endTs };
-
-          panOriginSvgX = null;
-          currentDeltaSvgX = 0;
-          mobilePinch = {
-            ids,
-            initialDistance: Math.max(1, getTouchXDistance(first, second)),
-            currentDistance: Math.max(1, getTouchXDistance(first, second)),
-            anchorRatio: Math.max(0, Math.min(1, (centerSvgX - PAD.left) / INNER_W)),
-            originX: centerX - rect.left,
-            baseStartTs: baseWindow.previewStart,
-            baseSpanMs: Math.max(1, baseWindow.previewEnd - baseWindow.previewStart)
-          };
+            panOriginSvgX = null;
+            currentDeltaSvgX = 0;
+            mobilePinch = {
+              ids: [first.identifier, second.identifier],
+              initialDistance: Math.max(1, getTouchDistance(first, second)),
+              currentDistance: Math.max(1, getTouchDistance(first, second)),
+              anchorRatio: Math.max(0, Math.min(1, (centerSvgX - PAD.left) / INNER_W)),
+              originX: centerX - rect.left,
+              baseStartTs: baseWindow.previewStart,
+              baseSpanMs: Math.max(1, baseWindow.previewEnd - baseWindow.previewStart)
+            };
+            svgEl.style.transition = "none";
+            svgEl.style.transformOrigin = String(mobilePinch.originX) + "px center";
+          }
           mobileSingleGesture = null;
-          svgEl.style.transition = "none";
-          svgEl.style.transformOrigin = `${mobilePinch.originX}px center`;
           clearMobileTooltip();
           return;
         }
 
-        if (activeTouches.size === 1) {
-          const touch = event.changedTouches[0];
+        if (event.touches.length === 1 && !mobilePinch) {
+          const touch = event.touches[0];
           mobileSingleGesture = {
             identifier: touch.identifier,
             startX: touch.clientX,
@@ -3975,24 +4011,23 @@ const FUSION_PRESETS = [
         }
       }, { passive: false });
 
-      svgEl.addEventListener("touchmove", (event) => {
+      chartWrapper.addEventListener("touchmove", (event) => {
         if (!isMobileChart) return;
         event.preventDefault();
+        rememberTouches(event.touches);
 
-        Array.from(event.touches).forEach((touch) => {
-          if (activeTouches.has(touch.identifier)) {
-            activeTouches.set(touch.identifier, { clientX: touch.clientX, clientY: touch.clientY });
-          }
-        });
-
-        if (mobilePinch && activeTouches.size >= 2) {
+        if (mobilePinch) {
           const first = getTouchAt(event.touches, mobilePinch.ids[0]);
           const second = getTouchAt(event.touches, mobilePinch.ids[1]);
           if (!first || !second) return;
 
-          mobilePinch.currentDistance = Math.max(1, getTouchXDistance(first, second));
-          const scaleX = Math.max(0.12, Math.min(4, mobilePinch.initialDistance / mobilePinch.currentDistance));
-          svgEl.style.transform = `scaleX(${scaleX})`;
+          mobilePinch.currentDistance = Math.max(1, getTouchDistance(first, second));
+          // L'aperçu étire uniquement l'axe horizontal ; la nouvelle plage de dates
+          // est ensuite recalculée et dessinée proprement au relâchement.
+          const previewScale = Math.max(0.25, Math.min(4,
+            mobilePinch.currentDistance / mobilePinch.initialDistance
+          ));
+          svgEl.style.transform = "scaleX(" + previewScale.toFixed(4) + ")";
           return;
         }
 
@@ -4005,7 +4040,7 @@ const FUSION_PRESETS = [
         const withinPlot = mobileSingleGesture.startSvgX >= PAD.left &&
           mobileSingleGesture.startSvgX <= PAD.left + INNER_W;
 
-        // Défilement vertical de la page à un doigt.
+        // Préserver le défilement vertical de la page sur un doigt.
         if (
           !mobileSingleGesture.isPanning &&
           !mobileSingleGesture.isScrolling &&
@@ -4015,6 +4050,7 @@ const FUSION_PRESETS = [
           mobileSingleGesture.isScrolling = true;
           clearMobileTooltip();
         }
+
         if (mobileSingleGesture.isScrolling) {
           const scrollDelta = mobileSingleGesture.lastY - touch.clientY;
           if (scrollDelta) window.scrollBy(0, scrollDelta);
@@ -4030,20 +4066,17 @@ const FUSION_PRESETS = [
           Math.abs(deltaX) > Math.abs(deltaY) * 1.15
         ) {
           mobileSingleGesture.isPanning = true;
-          panOriginSvgX = PAD.left + INNER_W / 2;
+          panOriginSvgX = mobileSingleGesture.startSvgX;
           currentDeltaSvgX = 0;
           clearMobileTooltip();
         }
 
         if (mobileSingleGesture.isPanning) {
-          const centerPlotSvgX = PAD.left + INNER_W / 2;
-          currentDeltaSvgX = centerPlotSvgX - toSvgX(touch.clientX);
+          currentDeltaSvgX = toSvgX(touch.clientX) - mobileSingleGesture.startSvgX;
           const previewWindow = applyPanVisual(currentDeltaSvgX);
-          const rect = svgEl.getBoundingClientRect();
-          const centerClientX = rect.left + (centerPlotSvgX / SVG_W) * rect.width;
           touchTooltipPinned = true;
           updateHoverDayTable({
-            clientX: centerClientX,
+            clientX: touch.clientX,
             clientY: touch.clientY,
             pointerType: "touch"
           }, {
@@ -4064,12 +4097,13 @@ const FUSION_PRESETS = [
       const finishMobileTouches = (event) => {
         if (!isMobileChart) return;
         const ended = Array.from(event.changedTouches);
-        ended.forEach((touch) => activeTouches.delete(touch.identifier));
 
         if (mobilePinch) {
+          // Valider dès qu'un des deux doigts du pincement est relâché.
+          // Attendre le second touchend peut laisser l'état de zoom bloqué sur mobile.
           const pinch = mobilePinch;
-          const pinchFinished = !event.touches.length;
-          if (!pinchFinished) return;
+          const pinchFingerReleased = ended.some((touch) => pinch.ids.includes(touch.identifier));
+          if (!pinchFingerReleased) return;
 
           mobilePinch = null;
           mobileSingleGesture = null;
@@ -4082,29 +4116,31 @@ const FUSION_PRESETS = [
             const anchorTs = pinch.baseStartTs + pinch.anchorRatio * pinch.baseSpanMs;
             const nextStartTs = anchorTs - pinch.anchorRatio * nextSpan;
             applyDateWindow(nextStartTs, nextStartTs + nextSpan);
+          } else {
+            renderAll();
           }
-          activeTouches.clear();
+          rememberTouches(event.touches);
           return;
         }
 
-        if (mobileSingleGesture && ended.some((touch) => touch.identifier === mobileSingleGesture.identifier)) {
+        if (mobileSingleGesture && ended.some((touch) =>
+          touch.identifier === mobileSingleGesture.identifier
+        )) {
           const wasPanning = mobileSingleGesture.isPanning;
           mobileSingleGesture = null;
           if (wasPanning) {
-            // commitPan récupère la dernière translation visuelle avant le rerendu.
             commitPan();
           } else {
             clearMobileTooltip();
           }
         }
-        if (!event.touches.length) {
-          activeTouches.clear();
-          clearMobileTooltip();
-        }
+
+        rememberTouches(event.touches);
+        if (!event.touches.length) clearMobileTooltip();
       };
 
-      svgEl.addEventListener("touchend", finishMobileTouches, { passive: false });
-      svgEl.addEventListener("touchcancel", finishMobileTouches, { passive: false });
+      chartWrapper.addEventListener("touchend", finishMobileTouches, { passive: false });
+      chartWrapper.addEventListener("touchcancel", finishMobileTouches, { passive: false });
 
       svgEl.addEventListener("mouseup", commitPan);
       svgEl.addEventListener("mouseleave", () => {
