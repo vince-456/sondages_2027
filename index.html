@@ -1339,6 +1339,70 @@
       return scenarioValues.reduce((sum, value) => sum + value, 0) / scenarioValues.length;
     }
 
+    // Classe les candidats et toutes les fusions créées, indépendamment de leur affichage.
+    function getRankingEntities() {
+      const candidates = appState.dataset?.candidates || [];
+      const candidateEntities = candidates.map((candidate) => ({
+        id: `cand-${candidate}`,
+        name: candidate,
+        isFusion: false
+      }));
+      const fusionEntities = appState.fusions
+        .map((fusion) => {
+          const members = (fusion.members || []).filter((member) => candidates.includes(member));
+          if (members.length < 2) return null;
+          return {
+            id: fusion.id,
+            name: fusion.name,
+            isFusion: true,
+            fusion,
+            members
+          };
+        })
+        .filter(Boolean);
+      return [...candidateEntities, ...fusionEntities];
+    }
+
+    // Recalcule chaque score avec le mode actuellement affiché : bruts ou moyenne/minimum/maximum par vague.
+    function getRankingEntityValue(entity, row) {
+      if (!entity.isFusion) {
+        return applyReportPct(row.getVal(entity.name), getCandidateReportPct(entity.name));
+      }
+
+      const { fusion, members } = entity;
+      const getMemberReportPct = (member) => getFusionMemberReportPct(fusion, member);
+      if (appState.aggregationMode === "raw") {
+        return computeReportedFusionScore(
+          row.scores || {},
+          members,
+          fusion.mode,
+          getMemberReportPct,
+          getFusionReportPct(fusion)
+        );
+      }
+
+      const scenarioVals = computeScenarioFusionValues(
+        row.scenarios || [],
+        members,
+        fusion.mode,
+        getMemberReportPct
+      );
+      return applyReportPct(
+        aggregateScenarioFusionValues(scenarioVals, appState.aggregationMode),
+        getFusionReportPct(fusion)
+      );
+    }
+
+    // Renvoie les deux meilleurs scores et tous les ex æquo à la deuxième place.
+    function getTopTwoIds(rankingValues) {
+      const ranked = rankingValues
+        .filter(({ val }) => typeof val === "number" && Number.isFinite(val))
+        .sort((a, b) => b.val - a.val);
+      if (ranked.length === 0) return new Set();
+      const secondScore = ranked[Math.min(1, ranked.length - 1)].val;
+      return new Set(ranked.filter(({ val }) => val >= secondScore).map(({ id }) => id));
+    }
+
     const SERIES_COLORS = [
       "#1d4ed8", "#dc2626", "#059669", "#d97706", "#7c3aed",
       "#0891b2", "#db2777", "#4f46e5", "#65a30d", "#ea580c",
@@ -3009,19 +3073,22 @@ const FUSION_PRESETS = [
           .sort((a, b) => (b.dayAvg ?? b.smoothedVal ?? -1) - (a.dayAvg ?? a.smoothedVal ?? -1));
 
         const surveyColumnCount = isRawMode ? matchedRows.length : dayWaves.length;
+        const rankingEntities = getRankingEntities();
         const topCandidatesBySurvey = Array.from({ length: surveyColumnCount }, (_, columnIndex) => {
-          const ranked = rowsData
-            .filter((row) =>
-              !row.isFusion &&
-              typeof row.perSurveyVals[columnIndex] === "number" &&
-              Number.isFinite(row.perSurveyVals[columnIndex])
-            )
-            .sort((a, b) => b.perSurveyVals[columnIndex] - a.perSurveyVals[columnIndex]);
-          if (ranked.length === 0) return [];
-          const secondScore = ranked[Math.min(1, ranked.length - 1)].perSurveyVals[columnIndex];
-          return ranked
-            .filter((row) => row.perSurveyVals[columnIndex] >= secondScore)
-            .map((row) => row.id);
+          const rankingRow = isRawMode
+            ? {
+                scores: matchedRows[columnIndex].scores,
+                getVal: (candidate) => matchedRows[columnIndex].scores[candidate]
+              }
+            : {
+                scenarios: dayWaves[columnIndex].scenarios,
+                getVal: (candidate) => dayWaves[columnIndex][scoreField]?.[candidate]
+              };
+          const rankingValues = rankingEntities.map((entity) => ({
+            id: entity.id,
+            val: getRankingEntityValue(entity, rankingRow)
+          }));
+          return getTopTwoIds(rankingValues);
         });
 
         const surveyHeaders = isRawMode
@@ -3043,7 +3110,7 @@ const FUSION_PRESETS = [
           .map((r) => {
             const waveCells = r.perSurveyVals
               .map((v, columnIndex) => {
-                const isTopCandidate = !r.isFusion && topCandidatesBySurvey[columnIndex]?.includes(r.id);
+                const isTopCandidate = topCandidatesBySurvey[columnIndex]?.has(r.id);
                 const cellStyle = isTopCandidate ? ` style="${getTopCandidateCellStyle(r.color)}"` : "";
                 const textClass = isTopCandidate ? "text-white" : "text-slate-900";
                 return `<td class="py-1 px-1.5 text-right font-sans tabular-nums font-semibold ${textClass}"${cellStyle}>${typeof v === "number" ? v.toFixed(1) + "%" : "—"}</td>`;
@@ -3240,9 +3307,11 @@ const FUSION_PRESETS = [
               dateLabel: r.dateLabel || r.date,
               sondeur: r.sondeur,
               sample: r.sample,
+              scores: r.scores,
               getVal: (cand) => r.scores[cand]
             }));
 
+      const rankingEntities = getRankingEntities();
       const rowEntries = items
         .filter((it) =>
           !q ||
@@ -3267,14 +3336,27 @@ const FUSION_PRESETS = [
                 getFusionReportPct(s)
               );
             } else {
-              const present = s.members
-                .map((m) => applyReportPct(row.getVal(m), getFusionMemberReportPct(s, m)))
-                .filter((v) => typeof v === "number" && Number.isFinite(v));
-              val = applyReportPct(computeFusionScore(present, s.fusionMode), getFusionReportPct(s));
+              val = computeReportedFusionScore(
+                row.scores || {},
+                s.members,
+                s.fusionMode,
+                (member) => getFusionMemberReportPct(s, member),
+                getFusionReportPct(s)
+              );
             }
+            const rankingValues = rankingEntities.map((entity) => ({
+              id: entity.id,
+              val: getRankingEntityValue(entity, row)
+            }));
             return { series: s, val };
           });
-          return { row, values, originalIndex };
+          const topIds = getTopTwoIds(
+            rankingEntities.map((entity) => ({
+              id: entity.id,
+              val: getRankingEntityValue(entity, row)
+            }))
+          );
+          return { row, values, topIds, originalIndex };
         });
 
       // Les en-têtes trient les lignes : texte alphabétiquement, nombres numériquement.
@@ -3314,24 +3396,10 @@ const FUSION_PRESETS = [
       }
 
       const rowsHtml = rowEntries
-        .map(({ row, values }) => {
-          const rankedCandidates = values
-            .filter(({ series, val }) =>
-              !series.isFusion && typeof val === "number" && Number.isFinite(val)
-            )
-            .sort((a, b) => b.val - a.val);
-          const secondScore = rankedCandidates.length > 0
-            ? rankedCandidates[Math.min(1, rankedCandidates.length - 1)].val
-            : null;
-          const topCandidateIds = secondScore === null
-            ? []
-            : rankedCandidates
-                .filter(({ val }) => val >= secondScore)
-                .map(({ series }) => series.id);
-
+        .map(({ row, values, topIds }) => {
           const cellsHtml = values
             .map(({ series, val }) => {
-              const isTopCandidate = !series.isFusion && topCandidateIds.includes(series.id);
+              const isTopCandidate = topIds.has(series.id);
               const cellStyle = isTopCandidate ? ` style="${getTopCandidateCellStyle(series.color)}"` : "";
               const textClass = isTopCandidate ? "text-white" : "text-slate-800";
               return `<td class="py-1.5 px-3 font-sans tabular-nums font-semibold whitespace-nowrap ${textClass}"${cellStyle}>${
