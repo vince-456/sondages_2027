@@ -33,27 +33,6 @@ WIKIPEDIA_API = "https://fr.wikipedia.org/w/api.php"
 WIKIPEDIA_PAGE = "Liste_de_sondages_sur_l'élection_présidentielle_française_de_2027"
 EARLIEST_EXPECTED_DATE = date(2022, 10, 25)
 
-# Ordre exact de la légende du graphique Wikipédia « Opinion polls France 2027 by candidate ».
-# Les autres colonnes historiques sont conservées à la suite, dans leur ordre existant.
-WIKIPEDIA_CHART_CANDIDATE_ORDER = (
-    "Arthaud",
-    "Mélenchon",
-    "Roussel",
-    "Ruffin",
-    "Tondelier",
-    "Faure",
-    "Hollande",
-    "Glucksmann",
-    "Attal",
-    "Philippe",
-    "Villepin",
-    "Retailleau",
-    "Dupont-Aignan",
-    "Bardella",
-    "Le Pen",
-    "Zemmour",
-)
-
 # Ces trois hypothèses Harris utilisent des candidats génériques non comparables
 # aux personnalités suivies par le site : elles sont volontairement exclues du CSV.
 EXCLUDED_POLL_SIGNATURES = {
@@ -486,27 +465,6 @@ def read_csv_headers() -> list[str]:
     if missing:
         raise RuntimeError("Colonnes de base absentes du CSV actuel : " + ", ".join(missing))
     return headers
-
-
-def order_candidate_headers(headers: list[str]) -> list[str]:
-    """Place les candidats dans le même ordre que la légende du graphique Wikipédia."""
-    fixed_headers = headers[:4]
-    candidate_headers = headers[4:]
-    existing_by_key = {normalize(header): header for header in candidate_headers}
-    chart_keys = {normalize(name) for name in WIKIPEDIA_CHART_CANDIDATE_ORDER}
-
-    ordered_chart_candidates = [
-        existing_by_key[normalize(name)]
-        for name in WIKIPEDIA_CHART_CANDIDATE_ORDER
-        if normalize(name) in existing_by_key
-    ]
-    # Ne pas supprimer les candidats présents dans les sondages historiques,
-    # même s'ils ne figurent plus dans le graphique : ils restent à la fin.
-    remaining_candidates = [
-        header for header in candidate_headers
-        if normalize(header) not in chart_keys
-    ]
-    return fixed_headers + ordered_chart_candidates + remaining_candidates
 
 
 def html_cell_text(cell) -> str:
@@ -974,10 +932,12 @@ def parse_all_first_tour_polls(
             unique[key] = row
 
     result = list(unique.values())
-    result.sort(key=lambda row: (
-        parse_csv_date_end(row["Date"], int(row["Année"])) or date.min,
-        row["Sondeur"],
-    ))
+    # Ordre chronologique du graphique (ancien vers récent).
+    # Le tri est stable : les sondages ayant la même date gardent leur ordre
+    # d'apparition dans les tableaux Wikipédia, sans tri alphabétique du sondeur.
+    result.sort(
+        key=lambda row: parse_csv_date_end(row["Date"], int(row["Année"])) or date.min
+    )
 
     starts = []
     years = set()
@@ -1081,7 +1041,6 @@ def main() -> int:
     if not rows:
         raise RuntimeError("Aucune hypothèse du premier tour exploitable : CSV inchangé.")
 
-    headers[:] = order_candidate_headers(headers)
     validate_scores_before_write(rows, headers)
     write_csv(headers, rows)
     save_candidate_mapping(candidate_mapping)
@@ -1092,7 +1051,7 @@ def main() -> int:
     print(f"Tableaux du premier tour reconnus : {len(tables)}")
     print(f"Hypothèses du premier tour écrites : {len(rows)}")
     print(f"Hypothèses Harris génériques exclues : {stats['hypotheses_exclues_regle_projet']}")
-    print(f"Période : {rows[0]['Date']} → {rows[-1]['Date']}")
+    print(f"Période : {rows[0]['Date']} → {rows[-1]['Date']} (ancien → récent)")
     print(f"Années présentes : {', '.join(map(str, years))}")
     print(f"Scores censurés convertis en 0 : {stats['scores_censures_convertis_en_zero']}")
     print(f"Sondages ignorés avant le 25 octobre 2022 : {stats['sondages_avant_periode_ignores']}")
