@@ -4041,8 +4041,11 @@ const FUSION_PRESETS = [
 
           mobilePinch.currentDistance = Math.max(1, getTouchDistance(first, second));
           mobilePinch.currentCenterClientX = (first.clientX + second.clientX) / 2;
-          mobilePinch.currentScale = Math.max(0.3, Math.min(3.5,
-            mobilePinch.currentDistance / mobilePinch.initialDistance
+          // Réponse de zoom plus progressive : le mouvement des doigts est
+          // amorti pour éviter que les courbes ne s'étirent trop brutalement.
+          const rawPinchScale = mobilePinch.currentDistance / mobilePinch.initialDistance;
+          mobilePinch.currentScale = Math.max(0.6, Math.min(1.67,
+            Math.pow(rawPinchScale, 0.72)
           ));
           mobilePinch.currentCenterSvgX = Math.max(
             PAD.left,
@@ -4134,17 +4137,21 @@ const FUSION_PRESETS = [
           Math.abs(deltaX) > Math.abs(deltaY) * 1.15
         ) {
           mobileSingleGesture.isPanning = true;
-          panOriginSvgX = mobileSingleGesture.startSvgX;
+          // Le repère de date reste fixé au centre du graphique pendant le glissement.
+          panOriginSvgX = PAD.left + INNER_W / 2;
           currentDeltaSvgX = 0;
           clearMobileTooltip();
         }
 
         if (mobileSingleGesture.isPanning) {
-          currentDeltaSvgX = toSvgX(touch.clientX) - mobileSingleGesture.startSvgX;
+          const centerPlotSvgX = PAD.left + INNER_W / 2;
+          currentDeltaSvgX = centerPlotSvgX - toSvgX(touch.clientX);
           const previewWindow = applyPanVisual(currentDeltaSvgX);
+          const rect = svgEl.getBoundingClientRect();
+          const centerClientX = rect.left + (centerPlotSvgX / SVG_W) * rect.width;
           touchTooltipPinned = true;
           updateHoverDayTable({
-            clientX: touch.clientX,
+            clientX: centerClientX,
             clientY: touch.clientY,
             pointerType: "touch"
           }, {
@@ -4178,7 +4185,7 @@ const FUSION_PRESETS = [
           clearMobileTooltip();
 
           if (event.type === "touchend") {
-            const nextSpan = pinch.baseSpanMs / Math.max(0.3, pinch.currentScale);
+            const nextSpan = pinch.baseSpanMs / Math.max(0.6, pinch.currentScale);
             const anchorRatio = Math.max(0, Math.min(1,
               (pinch.currentCenterSvgX - PAD.left) / INNER_W
             ));
