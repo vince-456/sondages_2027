@@ -648,7 +648,7 @@
       #evolutionChartWrapper {
         position: relative;
         overflow: hidden;
-        touch-action: none;
+        touch-action: pan-y;
         overscroll-behavior: contain;
       }
 
@@ -658,7 +658,7 @@
         min-width: 0;
         max-width: 100%;
         height: 420px;
-        touch-action: none;
+        touch-action: pan-y;
         user-select: none;
         -webkit-user-select: none;
         transform-origin: center center;
@@ -3845,7 +3845,7 @@ const FUSION_PRESETS = [
 
       // Les fonctions ci-dessous ne pilotent que la fenêtre temporelle du graphique.
       // Elles sont utilisées par les contrôles mobiles et le pincement à deux doigts.
-      const applyDateWindow = (proposedStartTs, proposedEndTs, anchorRatio = null) => {
+      const applyDateWindow = (proposedStartTs, proposedEndTs) => {
         const minSpan = 3 * 86400000;
         const maxSpan = Math.max(minSpan, globalMaxTs - globalMinTs);
         const nextSpan = Math.max(minSpan, Math.min(maxSpan, proposedEndTs - proposedStartTs));
@@ -3870,15 +3870,6 @@ const FUSION_PRESETS = [
         document.getElementById("startDateInput").value = nextStartDate;
         document.getElementById("endDateInput").value = nextEndDate;
         renderAll();
-        if (typeof anchorRatio === "number") {
-          requestAnimationFrame(() => {
-            const nextWrapper = document.getElementById("evolutionChartWrapper");
-            if (!nextWrapper) return;
-            const ratio = Math.max(0, Math.min(1, anchorRatio));
-            const anchorX = ratio * nextWrapper.scrollWidth;
-            nextWrapper.scrollLeft = Math.max(0, anchorX - nextWrapper.clientWidth / 2);
-          });
-        }
       };
 
       // Mobile: interactions de type graphique financier :
@@ -4022,7 +4013,7 @@ const FUSION_PRESETS = [
             const nextSpan = spanMs * factor;
             const anchorTs = startTs + pinch.anchorRatio * spanMs;
             const nextStartTs = anchorTs - pinch.anchorRatio * nextSpan;
-            applyDateWindow(nextStartTs, nextStartTs + nextSpan, pinch.anchorRatio);
+            applyDateWindow(nextStartTs, nextStartTs + nextSpan);
           }
           mobilePointers.clear();
           mobileGestureBlockedUntilRelease = false;
