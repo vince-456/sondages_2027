@@ -1339,15 +1339,26 @@
       return scenarioValues.reduce((sum, value) => sum + value, 0) / scenarioValues.length;
     }
 
-    // Classe les candidats et toutes les fusions créées, indépendamment de leur affichage.
-    function getRankingEntities() {
+    // Les comparaisons portent uniquement sur les séries réellement affichées :
+    // candidats sélectionnés/non masqués et fusions créées puis activées.
+    function getRankingEntities(seriesList) {
       const candidates = appState.dataset?.candidates || [];
-      const candidateEntities = candidates.map((candidate) => ({
-        id: `cand-${candidate}`,
-        name: candidate,
-        isFusion: false
-      }));
+      const visibleSeries = Array.isArray(seriesList) ? seriesList : [];
+      const visibleCandidateEntities = visibleSeries
+        .filter((series) => !series.isFusion && candidates.includes(series.name))
+        .map((series) => ({
+          id: series.id,
+          name: series.name,
+          isFusion: false
+        }));
+
+      // Une fusion n'est prise en compte que si elle a été créée par l'utilisateur
+      // et qu'elle est effectivement présente dans les séries affichées.
+      const visibleFusionIds = new Set(
+        visibleSeries.filter((series) => series.isFusion).map((series) => series.id)
+      );
       const fusionEntities = appState.fusions
+        .filter((fusion) => visibleFusionIds.has(fusion.id))
         .map((fusion) => {
           const members = (fusion.members || []).filter((member) => candidates.includes(member));
           if (members.length < 2) return null;
@@ -1360,7 +1371,21 @@
           };
         })
         .filter(Boolean);
-      return [...candidateEntities, ...fusionEntities];
+
+      return [...visibleCandidateEntities, ...fusionEntities];
+    }
+
+    // Pour la comparabilité, un candidat doit avoir un score dans la ligne.
+    // Une fusion n'est présente que si TOUS ses membres ont un score dans cette même ligne.
+    // La présence est vérifiée sur les valeurs sources, sans appliquer les taux de report.
+    function isRankingEntityPresentInScenario(entity, scenario) {
+      const scores = scenario?.scores || {};
+      if (!entity.isFusion) {
+        return typeof scores[entity.name] === "number" && Number.isFinite(scores[entity.name]);
+      }
+      return entity.members.length >= 2 && entity.members.every(
+        (member) => typeof scores[member] === "number" && Number.isFinite(scores[member])
+      );
     }
 
     // Recalcule chaque score avec le mode actuellement affiché : bruts ou moyenne/minimum/maximum par vague.
@@ -1439,12 +1464,8 @@
           getVal: (candidate) => scenario.scores?.[candidate]
         };
         const presentIds = rankingEntities
-          .map((entity) => ({
-            id: entity.id,
-            val: getRankingEntityValue(entity, scenarioRow)
-          }))
-          .filter(({ val }) => typeof val === "number" && Number.isFinite(val))
-          .map(({ id }) => id);
+          .filter((entity) => isRankingEntityPresentInScenario(entity, scenario))
+          .map((entity) => entity.id);
 
         presentIds.forEach((id) => {
           const cooccurringIds = cooccurringIdsByEntity.get(id);
@@ -3215,7 +3236,7 @@ const FUSION_PRESETS = [
           )
           .sort((a, b) => (b.dayAvg ?? b.smoothedVal ?? -1) - (a.dayAvg ?? a.smoothedVal ?? -1));
 
-        const rankingEntities = getRankingEntities();
+        const rankingEntities = getRankingEntities(seriesList);
         let topCandidatesBySurvey = [];
         let highlightedTopIds = new Set();
 
@@ -3466,7 +3487,7 @@ const FUSION_PRESETS = [
               getVal: (cand) => r.scores[cand]
             }));
 
-      const rankingEntities = getRankingEntities();
+      const rankingEntities = getRankingEntities(seriesList);
       const rowEntries = items
         .filter((it) =>
           !q ||
