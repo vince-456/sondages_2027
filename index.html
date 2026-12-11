@@ -3398,7 +3398,7 @@ const FUSION_PRESETS = [
               const isTopCandidate = topIds.has(series.id);
               const cellStyle = isTopCandidate ? ` style="${getTopCandidateCellStyle(series.color)}"` : "";
               const textClass = isTopCandidate ? "text-white" : "text-slate-800";
-              return `<td class="py-1.5 px-3 text-right font-sans tabular-nums font-semibold whitespace-nowrap ${textClass}"${cellStyle}>${
+              return `<td class="py-1.5 px-3 font-sans tabular-nums font-semibold whitespace-nowrap ${textClass}"${cellStyle}>${
                 typeof val === "number" ? val.toFixed(1) + "%" : "—"
               }</td>`;
             })
