@@ -2208,57 +2208,6 @@ const FUSION_PRESETS = [
       return rebuiltWaves;
     }
 
-    // Reconstitue les groupes de sondages comparables qui existaient avant
-    // l'agrégation quotidienne : même période de terrain et même institut.
-    // Le filtrage a déjà été appliqué aux lignes source avant cet appel.
-    function buildSurveyComparisonGroupsFromRows(sourceRows) {
-      const groups = new Map();
-
-      for (const row of sourceRows) {
-        const periodStart = row.periodStart || row.date || "";
-        const periodEnd = row.periodEnd || row.date || "";
-        const key = JSON.stringify([periodStart, periodEnd, row.sondeur || ""]);
-
-        if (!groups.has(key)) {
-          groups.set(key, {
-            periodStart,
-            periodEnd,
-            date: row.date,
-            sondeur: row.sondeur || "",
-            timestamp: row.timestamp,
-            scenarios: [],
-            avgScores: {},
-            minScores: {},
-            maxScores: {}
-          });
-        }
-        groups.get(key).scenarios.push(row);
-      }
-
-      const scoreField =
-        appState.aggregationMode === "wave_max"
-          ? "maxScores"
-          : appState.aggregationMode === "wave_min"
-          ? "minScores"
-          : "avgScores";
-
-      for (const group of groups.values()) {
-        for (const candidate of appState.dataset.candidates) {
-          const values = group.scenarios
-            .map((scenario) => scenario.scores[candidate])
-            .filter((value) => typeof value === "number" && Number.isFinite(value));
-
-          group.avgScores[candidate] = values.length
-            ? Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(4))
-            : null;
-          group.minScores[candidate] = values.length ? Math.min(...values) : null;
-          group.maxScores[candidate] = values.length ? Math.max(...values) : null;
-        }
-      }
-
-      return { groups: Array.from(groups.values()), scoreField };
-    }
-
     function getCurrentPollFilteredData() {
       const { rows } = appState.dataset;
       // Chaque enregistrement source est évalué séparément avant toute agrégation en vagues.
@@ -3198,22 +3147,27 @@ const FUSION_PRESETS = [
             return getTopTwoIds(rankingValues);
           });
         } else {
-          // Une valeur affichée est une moyenne quotidienne, mais ses couleurs
-          // doivent refléter les classements dans chaque groupe réellement comparable.
+          // La moyenne quotidienne masque plusieurs scénarios : pour éviter de
+          // comparer artificiellement des candidats jamais mesurés ensemble,
+          // on classe séparément chaque ligne CSV de la vague.
           const sourceRows = dayWaves.flatMap((wave) => wave.scenarios);
-          const { groups: comparisonGroups, scoreField: comparisonScoreField } =
-            buildSurveyComparisonGroupsFromRows(sourceRows);
 
-          topCandidatesBySurvey = comparisonGroups.map((group) => {
+          topCandidatesBySurvey = sourceRows.map((scenario) => {
             const rankingRow = {
-              scenarios: group.scenarios,
-              getVal: (candidate) => group[comparisonScoreField]?.[candidate]
+              scores: scenario.scores,
+              scenarios: [scenario],
+              getVal: (candidate) => scenario.scores[candidate]
             };
             const rankingValues = rankingEntities.map((entity) => ({
               id: entity.id,
               val: getRankingEntityValue(entity, rankingRow)
             }));
-            return getTopTwoIds(rankingValues);
+
+            // Une ligne avec un seul candidat mesuré ne permet pas de classement.
+            const comparableCount = rankingValues.filter(({ val }) =>
+              typeof val === "number" && Number.isFinite(val)
+            ).length;
+            return comparableCount >= 2 ? getTopTwoIds(rankingValues) : new Set();
           });
         }
 
