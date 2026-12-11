@@ -3381,8 +3381,8 @@ const FUSION_PRESETS = [
 	  for (const tick of xAxisTicks.ticks) {
         const x = scaleX(tick.timestamp);
         const fraction = (tick.timestamp - startTs) / spanMs;
-        svgParts.push(`<line x1="${x.toFixed(1)}" y1="${PAD.top}" x2="${x.toFixed(1)}" y2="${PAD.top + INNER_H}" stroke="${tick.monthStart ? "#e2e8f0" : "#f1f5f9"}" stroke-width="${tick.monthStart ? "0.9" : "0.65"}" />`);
-        svgParts.push(`<text data-x-frac="${fraction.toFixed(6)}" x="${x.toFixed(1)}" y="${PAD.top + INNER_H + 20}" text-anchor="middle" font-size="8.25" fill="#64748b">${tick.label}</text>`);
+        svgParts.push(`<line data-x-base="${x.toFixed(1)}" x1="${x.toFixed(1)}" y1="${PAD.top}" x2="${x.toFixed(1)}" y2="${PAD.top + INNER_H}" stroke="${tick.monthStart ? "#e2e8f0" : "#f1f5f9"}" stroke-width="${tick.monthStart ? "0.9" : "0.65"}" />`);
+        svgParts.push(`<text data-x-frac="${fraction.toFixed(6)}" data-x-base="${x.toFixed(1)}" x="${x.toFixed(1)}" y="${PAD.top + INNER_H + 20}" text-anchor="middle" font-size="8.25" fill="#64748b">${tick.label}</text>`);
       }
       svgParts.push(`</g>`);
 
@@ -3983,17 +3983,21 @@ const FUSION_PRESETS = [
 
             panOriginSvgX = null;
             currentDeltaSvgX = 0;
+            const initialCenterSvgX = Math.max(
+              PAD.left,
+              Math.min(PAD.left + INNER_W, centerSvgX)
+            );
             mobilePinch = {
               ids: [first.identifier, second.identifier],
               initialDistance: Math.max(1, getTouchDistance(first, second)),
               currentDistance: Math.max(1, getTouchDistance(first, second)),
-              anchorRatio: Math.max(0, Math.min(1, (centerSvgX - PAD.left) / INNER_W)),
-              originX: centerX - rect.left,
+              initialCenterSvgX,
+              currentCenterClientX: centerX,
+              currentCenterSvgX: initialCenterSvgX,
+              currentScale: 1,
               baseStartTs: baseWindow.previewStart,
               baseSpanMs: Math.max(1, baseWindow.previewEnd - baseWindow.previewStart)
             };
-            svgEl.style.transition = "none";
-            svgEl.style.transformOrigin = String(mobilePinch.originX) + "px center";
           }
           mobileSingleGesture = null;
           clearMobileTooltip();
@@ -4031,9 +4035,61 @@ const FUSION_PRESETS = [
           if (!first || !second) return;
 
           mobilePinch.currentDistance = Math.max(1, getTouchDistance(first, second));
-          // Aucune transformation CSS sur le SVG pendant le geste :
-          // le pincement ne déforme jamais les axes, les libellés ou les infobulles.
-          // La vraie échelle temporelle est appliquée une seule fois au relâchement.
+          mobilePinch.currentCenterClientX = (first.clientX + second.clientX) / 2;
+          mobilePinch.currentScale = Math.max(0.3, Math.min(3.5,
+            mobilePinch.currentDistance / mobilePinch.initialDistance
+          ));
+          mobilePinch.currentCenterSvgX = Math.max(
+            PAD.left,
+            Math.min(PAD.left + INNER_W, toSvgX(mobilePinch.currentCenterClientX))
+          );
+
+          // Aperçu en direct sans transformer le SVG entier :
+          // seules les courbes s'étirent sur X ; les axes Y et les textes gardent
+          // leurs dimensions normales. Les graduations X se déplacent sans être déformées.
+          const scale = mobilePinch.currentScale;
+          const originX = mobilePinch.initialCenterSvgX;
+          const currentX = mobilePinch.currentCenterSvgX;
+          const translateX = currentX - scale * originX;
+          if (panGroup) {
+            panGroup.setAttribute(
+              "transform",
+              `translate(${translateX.toFixed(2)}, 0) scale(${scale.toFixed(4)}, 1)`
+            );
+          }
+
+          if (xAxisGroup) {
+            const rightEdge = PAD.left + INNER_W;
+            xAxisGroup.querySelectorAll("[data-x-base]").forEach((node) => {
+              const baseX = Number(node.dataset.xBase);
+              const previewX = currentX + (baseX - originX) * scale;
+              const visible = previewX >= PAD.left - 2 && previewX <= rightEdge + 2;
+              if (node.tagName.toLowerCase() === "line") {
+                node.setAttribute("x1", previewX.toFixed(2));
+                node.setAttribute("x2", previewX.toFixed(2));
+              } else {
+                node.setAttribute("x", previewX.toFixed(2));
+              }
+              node.style.visibility = visible ? "visible" : "hidden";
+              if (node.tagName.toLowerCase() === "text") {
+                node.style.opacity = "1";
+              }
+            });
+
+            // Masquer les libellés trop rapprochés pendant le geste pour éviter
+            // qu'ils se chevauchent ; le rendu final recalculera les graduations.
+            let lastVisibleX = -Infinity;
+            xAxisGroup.querySelectorAll("text[data-x-base]").forEach((label) => {
+              const x = Number(label.getAttribute("x"));
+              if (label.style.visibility === "hidden") return;
+              if (x - lastVisibleX < 38) {
+                label.style.opacity = "0.18";
+              } else {
+                label.style.opacity = "1";
+                lastVisibleX = x;
+              }
+            });
+          }
           return;
         }
 
@@ -4116,11 +4172,30 @@ const FUSION_PRESETS = [
           clearMobileTooltip();
 
           if (event.type === "touchend") {
-            const factor = pinch.initialDistance / Math.max(1, pinch.currentDistance);
-            const nextSpan = pinch.baseSpanMs * factor;
-            const anchorTs = pinch.baseStartTs + pinch.anchorRatio * pinch.baseSpanMs;
-            const nextStartTs = anchorTs - pinch.anchorRatio * nextSpan;
+            const nextSpan = pinch.baseSpanMs / Math.max(0.3, pinch.currentScale);
+            const anchorRatio = Math.max(0, Math.min(1,
+              (pinch.currentCenterSvgX - PAD.left) / INNER_W
+            ));
+            const anchorTs = pinch.baseStartTs +
+              ((pinch.initialCenterSvgX - PAD.left) / INNER_W) * pinch.baseSpanMs;
+            const nextStartTs = anchorTs - anchorRatio * nextSpan;
             applyDateWindow(nextStartTs, nextStartTs + nextSpan);
+          } else {
+            // En cas d'interruption du geste, restaurer les positions d'origine.
+            if (panGroup) panGroup.removeAttribute("transform");
+            if (xAxisGroup) {
+              xAxisGroup.querySelectorAll("[data-x-base]").forEach((node) => {
+                const baseX = node.dataset.xBase;
+                if (node.tagName.toLowerCase() === "line") {
+                  node.setAttribute("x1", baseX);
+                  node.setAttribute("x2", baseX);
+                } else {
+                  node.setAttribute("x", baseX);
+                }
+                node.style.visibility = "";
+                node.style.opacity = "";
+              });
+            }
           }
           rememberTouches(event.touches);
           return;
