@@ -562,9 +562,9 @@
 
       #hoverDayPopover {
         box-sizing: border-box;
-        width: min(420px, calc(100vw - 32px));
-        min-width: min(230px, calc(100vw - 32px));
-        max-width: calc(100vw - 32px);
+        width: min(420px, calc(100% - 16px));
+        min-width: min(230px, calc(100% - 16px));
+        max-width: calc(100% - 16px);
         max-height: 46vh;
         overflow: auto;
         overscroll-behavior: contain;
@@ -3631,12 +3631,20 @@ const FUSION_PRESETS = [
         const wrapRect = chartWrapper.getBoundingClientRect();
         const relX = e.clientX - wrapRect.left;
         const relY = e.clientY - wrapRect.top;
-        const popW = hoverPopover.offsetWidth || 260;
+        const popW = Math.min(hoverPopover.offsetWidth || 260, Math.max(0, wrapRect.width - 16));
         const popH = hoverPopover.offsetHeight || 160;
 
         const preferredLeft = relX + 16 + popW > wrapRect.width ? relX - popW - 16 : relX + 16;
         const leftPos = Math.max(8, Math.min(wrapRect.width - popW - 8, preferredLeft));
-        const topPos = Math.max(8, Math.min(wrapRect.height - popH - 8, relY - popH / 2));
+        let topPos = Math.max(8, Math.min(wrapRect.height - popH - 8, relY - popH / 2));
+
+        // Sur mobile, le graphique peut être partiellement hors écran après défilement :
+        // le tooltip se place alors au-dessus ou au-dessous du point pour rester visible.
+        if (window.matchMedia("(max-width: 1279px)").matches) {
+          const minVisibleTop = 8 - wrapRect.top;
+          const maxVisibleTop = window.innerHeight - popH - 8 - wrapRect.top;
+          topPos = Math.max(minVisibleTop, Math.min(maxVisibleTop, relY - popH / 2));
+        }
 
         hoverPopover.style.left = `${leftPos}px`;
         hoverPopover.style.top = `${topPos}px`;
