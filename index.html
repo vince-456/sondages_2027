@@ -421,13 +421,13 @@
         transform: rotate(180deg);
       }
 
-      /* Mobile only: le panneau devient un volet flottant et ne réserve plus
-         de hauteur dans la grille lorsqu'il est replié. */
+      /* Mobile only: le drawer flotte à gauche et glisse vers le contenu. */
       #sideDrawer {
         position: fixed;
         top: calc(5rem + env(safe-area-inset-top, 0px));
-        right: 0.75rem;
-        width: min(32rem, calc(100vw - 3.25rem));
+        left: 2.85rem;
+        right: auto;
+        width: min(32rem, calc(100vw - 3.5rem));
         max-height: calc(100dvh - 6rem);
         z-index: 45;
         overflow: visible;
@@ -443,6 +443,7 @@
         overscroll-behavior: contain;
         pointer-events: auto;
         box-shadow: 0 12px 36px rgb(15 23 42 / 18%);
+        transform-origin: left center;
         transform: translateX(0);
       }
 
@@ -453,6 +454,8 @@
       #sideDrawer[aria-expanded="true"] .drawer-content {
         max-height: calc(100dvh - 6rem);
         overflow-y: auto;
+        opacity: 1;
+        transform: translateX(0);
       }
 
       #sideDrawer[aria-expanded="false"] {
@@ -464,10 +467,11 @@
         display: block;
         max-height: calc(100dvh - 6rem);
         opacity: 0;
-        transform: translateX(calc(100% + 3rem));
+        transform: translateX(calc(-100% - 3rem));
         pointer-events: none;
       }
 
+      /* La languette reste au bord gauche et accompagne le drawer qui coulisse. */
       #toggleDrawerBtn {
         top: 1.75rem;
         left: -2.15rem;
@@ -490,7 +494,12 @@
         transform: none;
       }
 
+      /* Flèche orientée vers le contenu quand le panneau est fermé. */
       #sideDrawer[aria-expanded="false"] #toggleDrawerBtn svg {
+        transform: none;
+      }
+
+      #sideDrawer[aria-expanded="true"] #toggleDrawerBtn svg {
         transform: rotate(180deg);
       }
 
@@ -515,49 +524,112 @@
         overscroll-behavior: none;
       }
 
-      /* Navigation tactile du graphique : boutons + infobulle adaptée au viewport. */
+      /* Mobile: noms de candidats sur leur ligne, curseur de report en dessous.
+         Le curseur n'est plus superposé au texte du candidat. */
+      #candidatesListContainer .candidate-option-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        align-items: stretch;
+        gap: 0.1rem;
+        padding: 0.35rem 0.2rem;
+      }
+
+      #candidatesListContainer .cand-row-btn {
+        width: 100%;
+        min-width: 0;
+        padding: 0.5rem 0.4rem;
+      }
+
+      #candidatesListContainer .cand-row-btn > span:first-child {
+        flex: 1;
+        min-width: 0;
+      }
+
+      #candidatesListContainer .cand-row-btn > span:first-child > span:nth-child(2) {
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+        overflow-wrap: anywhere;
+      }
+
+      #candidatesListContainer .cand-row-btn > span:first-child > span:nth-child(3) {
+        display: none;
+      }
+
+      #candidatesListContainer .report-control-wide {
+        position: static;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        width: 100%;
+        gap: 0.45rem;
+        padding: 0 0.5rem 0.15rem 2.1rem;
+        background: transparent;
+        border-radius: 0;
+        transform: none;
+        pointer-events: auto;
+      }
+
+      #candidatesListContainer .report-control-wide input {
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+      }
+
+      /* Sélection rapide en deux lignes : les champs ne débordent plus du volet. */
+      #drawerCandidateTopBody .drawer-accordion-inner > div {
+        display: block;
+        width: 100%;
+      }
+
+      #drawerCandidateTopBody .drawer-accordion-inner > div > div {
+        display: grid;
+        grid-template-columns: auto 4rem minmax(0, 1fr);
+        align-items: center;
+        gap: 0.5rem;
+        width: 100%;
+      }
+
+      #drawerCandidateTopBody .drawer-accordion-inner > div > div > span {
+        white-space: nowrap;
+      }
+
+      #drawerCandidateTopBody #topNInput {
+        width: 4rem;
+      }
+
+      #drawerCandidateTopBody #topSortModeSelect {
+        width: 100%;
+        min-width: 0;
+      }
+
+      #drawerCandidateTopBody #applyTopNBtn {
+        grid-column: 1 / -1;
+        width: 100%;
+      }
+
+      /* Mobile: graphique plus grand, défilement horizontal naturel.
+         Le zoom temporel lui-même se fait au pincement de deux doigts. */
       #evolutionChartWrapper {
-        touch-action: pan-y;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
+        touch-action: pan-x pan-y;
+        scrollbar-width: none;
+      }
+
+      #evolutionChartWrapper::-webkit-scrollbar {
+        display: none;
       }
 
       #evolutionSvg {
-        touch-action: pan-y;
-      }
-
-      #mobileChartControls {
-        position: absolute;
-        top: 0.5rem;
-        right: 0.5rem;
-        z-index: 35;
-        display: flex;
-        align-items: center;
-        gap: 0.25rem;
-      }
-
-      #mobileChartControls button {
-        min-width: 2.25rem;
-        min-height: 2.25rem;
-        padding: 0.35rem 0.55rem;
-        border: 1px solid #cbd5e1;
-        border-radius: 0.55rem;
-        background: rgb(255 255 255 / 96%);
-        color: #334155;
-        box-shadow: 0 2px 7px rgb(15 23 42 / 10%);
-        font-size: 0.8rem;
-        font-weight: 700;
-        line-height: 1;
-        cursor: pointer;
-        touch-action: manipulation;
-      }
-
-      #mobileChartControls button:active {
-        background: #eff6ff;
-        color: #1d4ed8;
-      }
-
-      #mobileChartControls button:focus-visible {
-        outline: 2px solid rgb(59 130 246 / 55%);
-        outline-offset: 2px;
+        display: block;
+        width: max(100%, 720px);
+        max-width: none;
+        height: auto;
+        touch-action: pan-x pan-y;
+        transform-origin: center center;
       }
 
       #hoverDayPopover {
@@ -575,8 +647,7 @@
     }
 
     @media (min-width: 1280px) {
-      #drawerBackdrop,
-      #mobileChartControls {
+      #drawerBackdrop {
         display: none !important;
       }
     }
@@ -3288,11 +3359,6 @@ const FUSION_PRESETS = [
 
       container.innerHTML = `
         <div id="evolutionChartWrapper" class="relative w-full overflow-visible rounded-lg border border-slate-100 bg-slate-50/40">
-          <div id="mobileChartControls" role="group" aria-label="Commandes de zoom du graphique">
-            <button id="chartZoomInBtn" type="button" aria-label="Zoomer" title="Zoomer">+</button>
-            <button id="chartZoomOutBtn" type="button" aria-label="Dézoomer" title="Dézoomer">−</button>
-            <button id="chartZoomResetBtn" type="button" aria-label="Réinitialiser le zoom" title="Réinitialiser le zoom">↺</button>
-          </div>
           <svg id="evolutionSvg" viewBox="0 0 ${SVG_W} ${SVG_H}" class="w-full h-auto select-none cursor-crosshair block">
             ${svgParts.join("")}
           </svg>
@@ -3306,6 +3372,12 @@ const FUSION_PRESETS = [
       const xAxisGroup = document.getElementById("xAxisLabelsGroup");
       const hoverLine = document.getElementById("hoverCrosshairLine");
       const hoverPopover = document.getElementById("hoverDayPopover");
+
+      if (window.matchMedia("(max-width: 1279px)").matches) {
+        requestAnimationFrame(() => {
+          chartWrapper.scrollLeft = chartWrapper.scrollWidth;
+        });
+      }
 
       // Zoom horizontal ou vertical, toujours centré sur la position du curseur.
       // Maj + molette dans le tracé (ou molette directement sur l'axe Y) = zoom vertical.
@@ -3708,6 +3780,10 @@ const FUSION_PRESETS = [
       });
 
       svgEl.addEventListener("mousemove", (e) => {
+        if (
+          window.matchMedia("(max-width: 1279px)").matches &&
+          Date.now() < ignoreSyntheticMouseUntil
+        ) return;
         if (panOriginSvgX !== null) {
           const x = toSvgX(e.clientX);
           currentDeltaSvgX = x - panOriginSvgX;
@@ -3737,7 +3813,7 @@ const FUSION_PRESETS = [
 
       // Les fonctions ci-dessous ne pilotent que la fenêtre temporelle du graphique.
       // Elles sont utilisées par les contrôles mobiles et le pincement à deux doigts.
-      const applyDateWindow = (proposedStartTs, proposedEndTs) => {
+      const applyDateWindow = (proposedStartTs, proposedEndTs, anchorRatio = null) => {
         const minSpan = 3 * 86400000;
         const maxSpan = Math.max(minSpan, globalMaxTs - globalMinTs);
         const nextSpan = Math.max(minSpan, Math.min(maxSpan, proposedEndTs - proposedStartTs));
@@ -3762,73 +3838,61 @@ const FUSION_PRESETS = [
         document.getElementById("startDateInput").value = nextStartDate;
         document.getElementById("endDateInput").value = nextEndDate;
         renderAll();
+        if (typeof anchorRatio === "number") {
+          requestAnimationFrame(() => {
+            const nextWrapper = document.getElementById("evolutionChartWrapper");
+            if (!nextWrapper) return;
+            const ratio = Math.max(0, Math.min(1, anchorRatio));
+            const anchorX = ratio * nextWrapper.scrollWidth;
+            nextWrapper.scrollLeft = Math.max(0, anchorX - nextWrapper.clientWidth / 2);
+          });
+        }
       };
 
-      const zoomDateWindow = (factor, anchorRatio = 0.5) => {
-        const ratio = Math.max(0, Math.min(1, anchorRatio));
-        const minSpan = 3 * 86400000;
-        const maxSpan = Math.max(minSpan, globalMaxTs - globalMinTs);
-        const nextSpan = Math.max(minSpan, Math.min(maxSpan, spanMs * factor));
-        const anchorTs = startTs + ratio * spanMs;
-        let nextStartTs = anchorTs - ratio * nextSpan;
-        let nextEndTs = nextStartTs + nextSpan;
-
-        if (nextStartTs < globalMinTs) {
-          nextStartTs = globalMinTs;
-          nextEndTs = Math.min(globalMaxTs, nextStartTs + nextSpan);
-        }
-        if (nextEndTs > globalMaxTs) {
-          nextEndTs = globalMaxTs;
-          nextStartTs = Math.max(globalMinTs, nextEndTs - nextSpan);
-        }
-        applyDateWindow(nextStartTs, nextEndTs);
-      };
-
-      chartWrapper.querySelector("#chartZoomInBtn")?.addEventListener("click", () => zoomDateWindow(0.65));
-      chartWrapper.querySelector("#chartZoomOutBtn")?.addEventListener("click", () => zoomDateWindow(1.55));
-      chartWrapper.querySelector("#chartZoomResetBtn")?.addEventListener("click", () => {
-        applyDateWindow(globalMinTs, globalMaxTs);
-      });
-
-      // Sur téléphone, un doigt sélectionne le point/la vague. Deux doigts zooment
-      // sur la période ; un glissement horizontal déplace la fenêtre déjà zoomée.
+      // Mobile: un doigt maintenu affiche l'infobulle ; deux doigts effectuent
+      // un zoom continu directement sur le graphique (sans boutons).
       let mobilePinch = null;
-      let mobileTouchPan = null;
+      let ignoreSyntheticMouseUntil = 0;
       const getTouchDistance = (touchA, touchB) => Math.hypot(
         touchB.clientX - touchA.clientX,
         touchB.clientY - touchA.clientY
       );
 
+      const clearMobileTooltip = () => {
+        touchTooltipPinned = false;
+        hoverLine.classList.add("hidden");
+        hoverPopover.classList.add("hidden");
+      };
+
       svgEl.addEventListener("touchstart", (event) => {
         if (!window.matchMedia("(max-width: 1279px)").matches) return;
+        ignoreSyntheticMouseUntil = Date.now() + 900;
 
         if (event.touches.length >= 2) {
           event.preventDefault();
           const first = event.touches[0];
           const second = event.touches[1];
-          const centerX = (first.clientX + second.clientX) / 2;
           const rect = svgEl.getBoundingClientRect();
+          const centerX = (first.clientX + second.clientX) / 2;
+          const centerY = (first.clientY + second.clientY) / 2;
           const centerSvgX = rect.width ? ((centerX - rect.left) / rect.width) * SVG_W : SVG_W / 2;
+          const distance = getTouchDistance(first, second);
+
           mobilePinch = {
-            initialDistance: getTouchDistance(first, second),
-            currentDistance: getTouchDistance(first, second),
-            anchorRatio: Math.max(0, Math.min(1, (centerSvgX - PAD.left) / INNER_W))
+            initialDistance: distance,
+            currentDistance: distance,
+            anchorRatio: Math.max(0, Math.min(1, (centerSvgX - PAD.left) / INNER_W)),
+            originX: centerX - rect.left,
+            originY: centerY - rect.top
           };
-          mobileTouchPan = null;
-          touchTooltipPinned = false;
-          hoverLine.classList.add("hidden");
-          hoverPopover.classList.add("hidden");
+          svgEl.style.transition = "none";
+          svgEl.style.transformOrigin = `${mobilePinch.originX}px ${mobilePinch.originY}px`;
+          clearMobileTooltip();
           return;
         }
 
         if (event.touches.length === 1) {
           const touch = event.touches[0];
-          mobileTouchPan = {
-            startX: touch.clientX,
-            startY: touch.clientY,
-            startSvgX: toSvgX(touch.clientX),
-            active: false
-          };
           touchTooltipPinned = true;
           updateHoverDayTable({
             clientX: touch.clientX,
@@ -3843,40 +3907,15 @@ const FUSION_PRESETS = [
 
         if (event.touches.length >= 2 && mobilePinch) {
           event.preventDefault();
-          mobilePinch.currentDistance = getTouchDistance(event.touches[0], event.touches[1]);
-          const centerX = (event.touches[0].clientX + event.touches[1].clientX) / 2;
-          const rect = svgEl.getBoundingClientRect();
-          const centerSvgX = rect.width ? ((centerX - rect.left) / rect.width) * SVG_W : SVG_W / 2;
-          mobilePinch.anchorRatio = Math.max(0, Math.min(1, (centerSvgX - PAD.left) / INNER_W));
+          const distance = getTouchDistance(event.touches[0], event.touches[1]);
+          mobilePinch.currentDistance = distance;
+          const scale = Math.max(0.45, Math.min(4, distance / Math.max(1, mobilePinch.initialDistance)));
+          svgEl.style.transform = `scale(${scale})`;
           return;
         }
 
-        if (event.touches.length !== 1 || !mobileTouchPan) return;
-        const touch = event.touches[0];
-        const deltaX = touch.clientX - mobileTouchPan.startX;
-        const deltaY = touch.clientY - mobileTouchPan.startY;
-
-        if (
-          !mobileTouchPan.active &&
-          isZoomed &&
-          Math.abs(deltaX) > 8 &&
-          Math.abs(deltaX) > Math.abs(deltaY) * 1.2 &&
-          mobileTouchPan.startSvgX >= PAD.left &&
-          mobileTouchPan.startSvgX <= PAD.left + INNER_W
-        ) {
-          mobileTouchPan.active = true;
-          panOriginSvgX = mobileTouchPan.startSvgX;
-          currentDeltaSvgX = 0;
-          touchTooltipPinned = false;
-          hoverPopover.classList.add("hidden");
-          hoverLine.classList.add("hidden");
-        }
-
-        if (mobileTouchPan.active) {
-          event.preventDefault();
-          currentDeltaSvgX = toSvgX(touch.clientX) - panOriginSvgX;
-          applyPanVisual(currentDeltaSvgX);
-        } else {
+        if (event.touches.length === 1 && touchTooltipPinned) {
+          const touch = event.touches[0];
           updateHoverDayTable({
             clientX: touch.clientX,
             clientY: touch.clientY,
@@ -3889,20 +3928,25 @@ const FUSION_PRESETS = [
         if (mobilePinch && event.touches.length < 2) {
           const pinch = mobilePinch;
           mobilePinch = null;
-          mobileTouchPan = null;
-          const distance = Math.max(1, pinch.currentDistance || pinch.initialDistance);
-          const factor = pinch.initialDistance / distance;
-          const nextSpan = spanMs * factor;
-          const anchorTs = startTs + pinch.anchorRatio * spanMs;
-          const nextStartTs = anchorTs - pinch.anchorRatio * nextSpan;
-          applyDateWindow(nextStartTs, nextStartTs + nextSpan);
+          svgEl.style.transform = "";
+          svgEl.style.transformOrigin = "";
+          svgEl.style.transition = "";
+          clearMobileTooltip();
+
+          if (event.type !== "touchcancel") {
+            const distance = Math.max(1, pinch.currentDistance || pinch.initialDistance);
+            const factor = pinch.initialDistance / distance;
+            const nextSpan = spanMs * factor;
+            const anchorTs = startTs + pinch.anchorRatio * spanMs;
+            const nextStartTs = anchorTs - pinch.anchorRatio * nextSpan;
+            applyDateWindow(nextStartTs, nextStartTs + nextSpan, pinch.anchorRatio);
+          }
           return;
         }
 
-        if (mobileTouchPan?.active) {
-          commitPan();
+        if (event.touches.length === 0) {
+          clearMobileTooltip();
         }
-        mobileTouchPan = null;
       };
 
       svgEl.addEventListener("touchend", finishMobileTouch, { passive: true });
