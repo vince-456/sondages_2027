@@ -939,6 +939,26 @@ def parse_all_first_tour_polls(
         key=lambda row: parse_csv_date_end(row["Date"], int(row["Année"])) or date.min
     )
 
+    # Inverser les lignes à l'intérieur de chaque bloc ayant la même date de fin.
+    # Les blocs restent dans l'ordre chronologique ; seul l'ordre interne est inversé.
+    reversed_result = []
+    start = 0
+    while start < len(result):
+        end_date = parse_csv_date_end(
+            result[start]["Date"], int(result[start]["Année"])
+        )
+        end = start + 1
+        while end < len(result):
+            current_end_date = parse_csv_date_end(
+                result[end]["Date"], int(result[end]["Année"])
+            )
+            if current_end_date != end_date:
+                break
+            end += 1
+        reversed_result.extend(reversed(result[start:end]))
+        start = end
+    result = reversed_result
+
     starts = []
     years = set()
     for row in result:
@@ -988,254 +1008,6 @@ def parse_all_first_tour_polls(
 def parse_csv_date_end(label: str, year: int) -> date | None:
     parsed = parse_wiki_date_range(label, year)
     return parsed[1] if parsed else None
-
-
-CHART_DATA_PAGE = "Data:Poll_list_for_2027_French_presidential_election_(First_round).tab"
-CHART_FIELD_TO_CSV_HEADER = {
-    "ArthaudLO": "Arthaud",
-    "PoutouNPAA": "Poutou",
-    "MlenchonLFI": "Mélenchon",
-    "RousselPCF": "Roussel",
-    "RuffinD": "Ruffin",
-    "TondelierLE": "Tondelier",
-    "FaurePS": "Faure",
-    "HollandePS": "Hollande",
-    "GlucksmannPP": "Glucksmann",
-    "AttalRE": "Attal",
-    "DarmaninDVC": "Darmanin",
-    "LecornuRE": "Lecornu",
-    "PhilippeHOR": "Philippe",
-    "VillepinLFH": "Villepin",
-    "RetailleauLR": "Retailleau",
-    "LisnardNE": "Lisnard",
-    "WauquiezLR": "Wauquiez",
-    "DupontAignanDLF": "Dupont-Aignan",
-    "BardellaRN": "Bardella",
-    "LePenRN": "Le Pen",
-    "KnafoREC": "Knafo",
-    "ZemmourREC": "Zemmour",
-    "BertrandNF": "Bertrand",
-    "VilliersDSV": "Villiers",
-    "BayrouMoDem": "Bayrou",
-    "LeMaireRE": "Le Maire",
-    "BouamranePS": "Bouamrane",
-    "RoyalPS": "Royal",
-    "BonnalSE": "Bonnal",
-    "LassalleRES": "Lassalle",
-    "RousseauLE": "Rousseau",
-    "BarnierLR": "Barnier",
-    "GuedjPS": "Guedj",
-    "MaurelGRS": "Maurel",
-    "PolonyDIV": "Polony",
-    "LagardeDVD": "Lagarde",
-    "RinerDIV": "Riner",
-    "AsselineauUPR": "Asselineau",
-}
-
-
-def fetch_chart_dataset() -> tuple[list[str], list]:
-    """Récupère les lignes dans l'ordre exact utilisé par le SVG de Wikimedia Commons."""
-    params = urlencode({
-        "action": "query",
-        "prop": "revisions",
-        "titles": CHART_DATA_PAGE,
-        "rvslots": "main",
-        "rvprop": "content",
-        "format": "json",
-        "formatversion": 2,
-    })
-    request = Request(
-        f"https://commons.wikimedia.org/w/api.php?{params}",
-        headers={
-            "User-Agent": "Sondages2027-ChartOrder/1.0 (GitHub Actions)",
-            "Accept": "application/json",
-        },
-    )
-    with urlopen(request, timeout=60) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-
-    pages = payload.get("query", {}).get("pages", [])
-    if not pages or not pages[0].get("revisions"):
-        raise RuntimeError("Impossible de récupérer le tableau de données du graphique Wikipédia.")
-    revision = pages[0]["revisions"][0]
-    content = revision.get("slots", {}).get("main", {}).get("content") or revision.get("*")
-    if not content:
-        raise RuntimeError("Le contenu JSON du tableau de données Wikipédia est vide.")
-    dataset = json.loads(content)
-    fields = [field["name"] for field in dataset["schema"]["fields"]]
-    data_rows = dataset["data"]
-    if not fields or not data_rows:
-        raise RuntimeError("Le tableau de données du graphique Wikipédia est vide ou invalide.")
-    return fields, data_rows
-
-
-def chart_row_signature(row: dict[str, str], headers: list[str], chart_fields: list[str]) -> tuple:
-    """Construit une signature date + scores, limitée aux candidats du graphique."""
-    header_set = set(headers)
-    scores = []
-    for field in chart_fields:
-        csv_header = CHART_FIELD_TO_CSV_HEADER.get(field)
-        if not csv_header or csv_header not in header_set:
-            continue
-        raw = str(row.get(csv_header, "") or "").strip().replace(",", ".")
-        if not raw:
-            scores.append("")
-            continue
-        try:
-            scores.append(format(Decimal(raw).normalize(), "f"))
-        except InvalidOperation:
-            scores.append(raw)
-    end_date = parse_csv_date_end(row["Date"], int(row["Année"]))
-    return (end_date.isoformat() if end_date else "", tuple(scores))
-
-
-def reorder_rows_like_chart(
-    rows: list[dict[str, str]],
-    headers: list[str],
-) -> tuple[list[dict[str, str]], dict[str, int]]:
-    """Réordonne les sondages selon les lignes du tableau réellement utilisé par le SVG."""
-    fields, chart_rows = fetch_chart_dataset()
-    mapped_fields = [
-        (field, CHART_FIELD_TO_CSV_HEADER[field])
-        for field in fields
-        if field in CHART_FIELD_TO_CSV_HEADER
-        and CHART_FIELD_TO_CSV_HEADER[field] in headers
-    ]
-
-    csv_by_date: dict[str, list[tuple[int, tuple[str, ...]]]] = {}
-    row_dates: list[str] = []
-    for index, row in enumerate(rows):
-        date_key, scores = chart_row_signature(row, headers, fields)
-        row_dates.append(date_key)
-        csv_by_date.setdefault(date_key, []).append((index, scores))
-
-    chart_dates: set[str] = set()
-    ordered_indices: list[int] = []
-    used_indices: set[int] = set()
-    matched_exact = 0
-    matched_fuzzy = 0
-    unmatched_chart = 0
-    blank_chart_dates = 0
-    chart_date_order: list[str] = []
-
-    for values in chart_rows:
-        record = values if isinstance(values, dict) else dict(zip(fields, values))
-        chart_date = str(record.get("polldate", "") or "").strip()
-        if not chart_date:
-            blank_chart_dates += 1
-            continue
-
-        chart_dates.add(chart_date)
-        chart_date_order.append(chart_date)
-        expected_scores = []
-        for field, _csv_header in mapped_fields:
-            value = record.get(field)
-            if value is None or value == "":
-                expected_scores.append("")
-            else:
-                try:
-                    expected_scores.append(format(Decimal(str(value)).normalize(), "f"))
-                except InvalidOperation:
-                    expected_scores.append(str(value))
-
-        candidates = [
-            (index, scores)
-            for index, scores in csv_by_date.get(chart_date, [])
-            if index not in used_indices
-        ]
-        if not candidates:
-            unmatched_chart += 1
-            continue
-
-        ranked = []
-        for index, actual_scores in candidates:
-            differences = 0
-            for expected, actual in zip(expected_scores, actual_scores):
-                if expected == actual:
-                    continue
-                # Le CSV transforme les valeurs censurées (<x) en 0,
-                # alors que la table du graphique reprend la borne x.
-                if actual == "0" and expected in {"0.5", "1", "1.5"}:
-                    continue
-                differences += 1
-            ranked.append((differences, index))
-
-        best_distance, best_index = min(ranked, key=lambda item: (item[0], item[1]))
-        # Les différences restantes viennent de quelques corrections manuelles
-        # dans la table Commons (par ex. candidat explicitement attribué ou score).
-        # On ne force pas de correspondance lorsque l'écart est trop important.
-        if best_distance > 3:
-            unmatched_chart += 1
-            continue
-
-        used_indices.add(best_index)
-        ordered_indices.append(best_index)
-        if best_distance == 0:
-            matched_exact += 1
-        else:
-            matched_fuzzy += 1
-
-    # Les sondages antérieurs au début du tableau du graphique ne figurent pas
-    # dans le SVG : ils restent donc en tête, dans leur ordre actuel.
-    first_chart_date = min(chart_dates) if chart_dates else ""
-    pre_chart_indices = [
-        index for index, date_key in enumerate(row_dates)
-        if date_key and first_chart_date and date_key < first_chart_date
-    ]
-
-    # Les sondages du CSV absents du SVG sont conservés. Quand une date existe
-    # dans le tableau du SVG, les lignes supplémentaires sont placées après le
-    # dernier sondage correspondant à cette même date.
-    extras_by_date: dict[str, list[int]] = {}
-    tail_extras: list[int] = []
-    for index, date_key in enumerate(row_dates):
-        if index in used_indices or index in pre_chart_indices:
-            continue
-        if date_key in chart_dates:
-            extras_by_date.setdefault(date_key, []).append(index)
-        else:
-            tail_extras.append(index)
-
-    last_position_by_date: dict[str, int] = {}
-    for position, row_index in enumerate(ordered_indices):
-        last_position_by_date[row_dates[row_index]] = position
-
-    final_indices: list[int] = list(pre_chart_indices)
-    extras_inserted: set[int] = set()
-    for position, row_index in enumerate(ordered_indices):
-        final_indices.append(row_index)
-        date_key = row_dates[row_index]
-        if last_position_by_date.get(date_key) == position:
-            extras = extras_by_date.get(date_key, [])
-            final_indices.extend(extras)
-            extras_inserted.update(extras)
-
-    # Les sondages plus récents que la dernière date du tableau SVG, ou dont
-    # aucune date n'y figure, restent à la fin, triés chronologiquement.
-    remaining = [
-        index for index in tail_extras
-        if index not in extras_inserted
-    ]
-    remaining.sort(key=lambda index: (
-        parse_csv_date_end(rows[index]["Date"], int(rows[index]["Année"])) or date.min,
-        index,
-    ))
-    final_indices.extend(remaining)
-
-    if len(final_indices) != len(rows) or len(set(final_indices)) != len(rows):
-        raise RuntimeError(
-            "Le réordonnancement selon le SVG n'a pas conservé exactement toutes les lignes du CSV."
-        )
-
-    stats = {
-        "lignes_svg": len(chart_rows),
-        "lignes_svg_date_vide": blank_chart_dates,
-        "lignes_alignees_exactement": matched_exact,
-        "lignes_alignees_avec_ecart": matched_fuzzy,
-        "lignes_svg_sans_correspondance_csv": unmatched_chart,
-        "lignes_csv_conservees_hors_svg": len(rows) - len(used_indices),
-    }
-    return [rows[index] for index in final_indices], stats
 
 
 def validate_scores_before_write(rows: list[dict[str, str]], headers: list[str]) -> None:
@@ -1289,10 +1061,6 @@ def main() -> int:
     if not rows:
         raise RuntimeError("Aucune hypothèse du premier tour exploitable : CSV inchangé.")
 
-    rows, chart_order_stats = reorder_rows_like_chart(rows, headers)
-    print("\\n=== ORDRE DES LIGNES ALIGNÉ SUR LE SVG WIKIPÉDIA ===")
-    for key, value in chart_order_stats.items():
-        print(f"{key} : {value}")
     validate_scores_before_write(rows, headers)
     write_csv(headers, rows)
     save_candidate_mapping(candidate_mapping)
@@ -1303,7 +1071,7 @@ def main() -> int:
     print(f"Tableaux du premier tour reconnus : {len(tables)}")
     print(f"Hypothèses du premier tour écrites : {len(rows)}")
     print(f"Hypothèses Harris génériques exclues : {stats['hypotheses_exclues_regle_projet']}")
-    print(f"Période : {rows[0]['Date']} → {rows[-1]['Date']}")
+    print(f"Période : {rows[0]['Date']} → {rows[-1]['Date']} (ancien → récent)")
     print(f"Années présentes : {', '.join(map(str, years))}")
     print(f"Scores censurés convertis en 0 : {stats['scores_censures_convertis_en_zero']}")
     print(f"Sondages ignorés avant le 25 octobre 2022 : {stats['sondages_avant_periode_ignores']}")
