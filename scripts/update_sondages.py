@@ -1097,14 +1097,17 @@ def diagnose_chart_order(rows: list[dict[str, str]], headers: list[str]) -> None
         signature = chart_row_signature(row, headers, fields)
         csv_by_date.setdefault(signature[0], []).append((row, signature[1]))
 
-    chart_exact = Counter()
+    chart_exact = 0
     best_distance_counts = Counter()
-    unmatched_examples = []
-    chart_dates = Counter()
+    unmatched_dates = Counter()
+    blank_chart_dates = 0
+    examples = []
     for values in chart_rows:
         record = values if isinstance(values, dict) else dict(zip(fields, values))
         chart_date = str(record.get("polldate", "") or "")
-        chart_dates[chart_date] += 1
+        if not chart_date:
+            blank_chart_dates += 1
+            continue
         chart_scores = []
         for field in fields:
             csv_header = CHART_FIELD_TO_CSV_HEADER.get(field)
@@ -1121,14 +1124,11 @@ def diagnose_chart_order(rows: list[dict[str, str]], headers: list[str]) -> None
 
         candidates = csv_by_date.get(chart_date, [])
         if not candidates:
-            best_distance_counts["no same-date CSV row"] += 1
-            if len(unmatched_examples) < 12:
-                unmatched_examples.append(f"{chart_date}: aucune ligne CSV à cette date")
+            unmatched_dates[chart_date] += 1
             continue
-
         distances = []
         for _row, csv_scores in candidates:
-            differences = []
+            diffs = []
             for field, expected, actual in zip(fields, chart_scores, csv_scores):
                 if expected == actual:
                     continue
@@ -1136,29 +1136,30 @@ def diagnose_chart_order(rows: list[dict[str, str]], headers: list[str]) -> None
                 # alors que la table du graphique reprend la borne x.
                 if actual == "0" and expected in {"0.5", "1", "1.5"}:
                     continue
-                differences.append((field, expected, actual))
-            distances.append((len(differences), differences))
-        best_distance = min(distance for distance, _diffs in distances)
+                diffs.append((field, expected, actual))
+            distances.append((len(diffs), diffs))
+        best_distance, best_diffs = min(distances, key=lambda x:x[0])
         best_distance_counts[best_distance] += 1
         if best_distance == 0:
-            chart_exact[chart_date] += 1
-        elif len(unmatched_examples) < 12:
-            best = next(diffs for distance, diffs in distances if distance == best_distance)
-            detail = ", ".join(f"{field}:{expected}/{actual}" for field, expected, actual in best[:4])
-            unmatched_examples.append(f"{chart_date}: {best_distance} différences ({detail})")
+            chart_exact += 1
+        elif len(examples) < 20:
+            detail=", ".join(f"{f}:{e!r}/{a!r}" for f,e,a in best_diffs[:4])
+            examples.append(f"{chart_date}: {best_distance} différences ({detail})")
 
-    exact = sum(chart_exact.values())
+    csv_dates=set(csv_by_date)
     print("\\n=== COMPARAISON AVEC L'ORDRE DU GRAPHIQUE WIKIPÉDIA ===")
     print(f"Lignes dans les données du SVG : {len(chart_rows)}")
-    print(f"Lignes CSV identiques (date + tous les scores du graphique) : {exact}")
+    print(f"Lignes CSV identiques (date + tous les scores du graphique) : {chart_exact}")
+    print(f"Lignes SVG avec date vide : {blank_chart_dates}")
     print("Meilleur écart par ligne du SVG : " + ", ".join(
-        f"{distance} différence(s) = {count}" for distance, count in sorted(
-            best_distance_counts.items(), key=lambda item: (isinstance(item[0], str), item[0])
-        )
+        f"{distance} = {count}" for distance,count in sorted(best_distance_counts.items())
     ))
-    print("Exemples non appariés :")
-    for example in unmatched_examples:
-        print(" - " + example)
+    print("Dates présentes dans le SVG mais absentes du CSV : " + ", ".join(
+        f"{d} ({n})" for d,n in sorted(unmatched_dates.items())
+    ))
+    print("Exemples de lignes ayant des scores différents :")
+    for example in examples:
+        print(" - "+example)
 
 
 def validate_scores_before_write(rows: list[dict[str, str]], headers: list[str]) -> None:
