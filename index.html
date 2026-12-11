@@ -3449,6 +3449,13 @@ const FUSION_PRESETS = [
 
       container.querySelectorAll("[data-tableau-sort-key]").forEach((button) => {
         button.addEventListener("click", () => {
+          // Conserve la position du tableau avant que renderAll() ne recrée son DOM.
+          const tableScrollContainer = button.closest(".overflow-x-auto");
+          const tableScrollLeft = tableScrollContainer?.scrollLeft ?? 0;
+          const tableScrollTop = tableScrollContainer?.scrollTop ?? 0;
+          const pageScrollX = window.scrollX;
+          const pageScrollY = window.scrollY;
+
           const key = button.dataset.tableauSortKey;
           const current = appState.tableauSort || { key: null, direction: null };
           appState.tableauSort = {
@@ -3456,6 +3463,16 @@ const FUSION_PRESETS = [
             direction: current.key === key && current.direction === "asc" ? "desc" : "asc"
           };
           renderAll();
+
+          // Restaure les défilements sur le nouveau conteneur après son rendu.
+          requestAnimationFrame(() => {
+            const nextTableScrollContainer = document.querySelector("#viewContainer .overflow-x-auto");
+            if (nextTableScrollContainer) {
+              nextTableScrollContainer.scrollLeft = tableScrollLeft;
+              nextTableScrollContainer.scrollTop = tableScrollTop;
+            }
+            window.scrollTo(pageScrollX, pageScrollY);
+          });
         });
       });
     }
