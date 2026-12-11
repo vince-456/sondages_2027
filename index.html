@@ -1287,7 +1287,38 @@
 	}
 
     function getTopCandidateCellStyle(color) {
-      return `background-color:color-mix(in srgb, ${color} 72%, #334155);color:#fff;`;
+      const rgb = hexToRgb(color);
+      if (!rgb) {
+        return `background-color:color-mix(in srgb, ${color} 40%, #334155);color:#fff;`;
+      }
+
+      // Mélange la teinte du candidat avec de l'ardoise pour un rendu moins vif.
+      // La proportion est réduite au besoin afin de conserver un contraste lisible
+      // avec les chiffres blancs, même pour les couleurs très claires (jaune, par ex.).
+      const base = { r: 51, g: 65, b: 85 };
+      const toLinear = (value) => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      };
+      let candidateWeight = 0.58;
+      let mixed = null;
+
+      while (candidateWeight >= 0.25) {
+        mixed = {
+          r: Math.round(rgb.r * candidateWeight + base.r * (1 - candidateWeight)),
+          g: Math.round(rgb.g * candidateWeight + base.g * (1 - candidateWeight)),
+          b: Math.round(rgb.b * candidateWeight + base.b * (1 - candidateWeight))
+        };
+        const luminance =
+          0.2126 * toLinear(mixed.r) +
+          0.7152 * toLinear(mixed.g) +
+          0.0722 * toLinear(mixed.b);
+        const whiteContrast = 1.05 / (luminance + 0.05);
+        if (whiteContrast >= 4.5) break;
+        candidateWeight -= 0.02;
+      }
+
+      return `background-color:rgb(${mixed.r}, ${mixed.g}, ${mixed.b});color:#fff;`;
     }
 
     function normalizeReportPct(value) {
