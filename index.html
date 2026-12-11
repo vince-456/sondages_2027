@@ -3977,9 +3977,13 @@ const FUSION_PRESETS = [
             const centerSvgX = rect.width
               ? ((centerX - rect.left) / rect.width) * SVG_W
               : SVG_W / 2;
-            const baseWindow = panOriginSvgX !== null
+            const hadPendingPan = panOriginSvgX !== null;
+            const baseWindow = hadPendingPan
               ? applyPanVisual(currentDeltaSvgX)
               : { previewStart: startTs, previewEnd: endTs };
+            const basePanTranslate = hadPendingPan
+              ? ((startTs - baseWindow.previewStart) / spanMs) * INNER_W
+              : 0;
 
             panOriginSvgX = null;
             currentDeltaSvgX = 0;
@@ -3995,6 +3999,7 @@ const FUSION_PRESETS = [
               currentCenterClientX: centerX,
               currentCenterSvgX: initialCenterSvgX,
               currentScale: 1,
+              basePanTranslate,
               baseStartTs: baseWindow.previewStart,
               baseSpanMs: Math.max(1, baseWindow.previewEnd - baseWindow.previewStart)
             };
@@ -4050,7 +4055,7 @@ const FUSION_PRESETS = [
           const scale = mobilePinch.currentScale;
           const originX = mobilePinch.initialCenterSvgX;
           const currentX = mobilePinch.currentCenterSvgX;
-          const translateX = currentX - scale * originX;
+          const translateX = currentX - scale * (originX - mobilePinch.basePanTranslate);
           if (panGroup) {
             panGroup.setAttribute(
               "transform",
@@ -4062,7 +4067,8 @@ const FUSION_PRESETS = [
             const rightEdge = PAD.left + INNER_W;
             xAxisGroup.querySelectorAll("[data-x-base]").forEach((node) => {
               const baseX = Number(node.dataset.xBase);
-              const previewX = currentX + (baseX - originX) * scale;
+              const previewX = currentX +
+                (baseX + mobilePinch.basePanTranslate - originX) * scale;
               const visible = previewX >= PAD.left - 2 && previewX <= rightEdge + 2;
               if (node.tagName.toLowerCase() === "line") {
                 node.setAttribute("x1", previewX.toFixed(2));
@@ -4196,6 +4202,9 @@ const FUSION_PRESETS = [
                 node.style.opacity = "";
               });
             }
+            // Réinitialiser aussi le texte des graduations éventuellement déplacé
+            // avant l'interruption du pincement.
+            renderAll();
           }
           rememberTouches(event.touches);
           return;
