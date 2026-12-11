@@ -1531,6 +1531,13 @@
             getTopTwoIds(localRanking).forEach((id) => highlightedIds.add(id));
           });
         components = getHighlightedComponents();
+
+        // Si chaque groupe de tête possède déjà au moins deux candidats comparables,
+        // les deuxièmes propres à chaque leader suffisent : aucun pont supplémentaire
+        // n'est nécessaire pour relier artificiellement ces groupes.
+        if (components.every((component) => component.size >= 2)) {
+          return highlightedIds;
+        }
       }
 
       let safetyCounter = 0;
