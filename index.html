@@ -3680,7 +3680,7 @@ const FUSION_PRESETS = [
                 });
             const validVals = perSurveyVals.filter((v) => typeof v === "number" && Number.isFinite(v));
             const dayAvg = validVals.length > 0 ? validVals.reduce((a, b) => a + b, 0) / validVals.length : null;
-            const smPt = s.smoothedPoints.find((p) => p.date === targetDate);
+            const smPt = (s.curvePoints || s.smoothedPoints).find((p) => p.date === targetDate);
             return {
               id: s.id,
               name: s.name,
