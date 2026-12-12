@@ -2522,6 +2522,7 @@ const FUSION_PRESETS = [
       aggregationMode: "wave",
       localRegressionEnabled: false,
       smoothingPct: 50,
+      pendingMobileHoverAnchor: null,
       showTransparentPoints: true,
       showCurvePoints: true,
       showCurves: true,
@@ -4250,6 +4251,7 @@ const FUSION_PRESETS = [
             startY: touch.clientY,
             lastY: touch.clientY,
             startSvgX: toSvgX(touch.clientX),
+            lastHoverPoint: { clientX: touch.clientX, clientY: touch.clientY },
             isPanning: false,
             isScrolling: false
           };
@@ -4397,6 +4399,10 @@ const FUSION_PRESETS = [
             Math.min(PAD.left + INNER_W, centerPlotSvgX - unappliedFingerDelta)
           );
           const cursorClientX = rect.left + (cursorSvgX / SVG_W) * rect.width;
+          mobileSingleGesture.lastHoverPoint = {
+            clientX: cursorClientX,
+            clientY: touch.clientY
+          };
 
           touchTooltipPinned = true;
           updateHoverDayTable({
@@ -4408,6 +4414,10 @@ const FUSION_PRESETS = [
             endTs: previewWindow.previewEnd
           });
         } else {
+          mobileSingleGesture.lastHoverPoint = {
+            clientX: touch.clientX,
+            clientY: touch.clientY
+          };
           touchTooltipPinned = true;
           updateHoverDayTable({
             clientX: touch.clientX,
@@ -4471,8 +4481,15 @@ const FUSION_PRESETS = [
         )) {
           const wasPanning = mobileSingleGesture.isPanning;
           const wasScrolling = mobileSingleGesture.isScrolling;
+          const lastHoverPoint = mobileSingleGesture.lastHoverPoint;
           mobileSingleGesture = null;
           if (wasPanning) {
+            // Le rendu est recréé après validation du déplacement : mémoriser
+            // la position du curseur pour le restaurer sur le nouveau graphique.
+            appState.pendingMobileHoverAnchor =
+              event.type === "touchend" && !event.touches.length
+                ? lastHoverPoint
+                : null;
             commitPan();
           } else if (wasScrolling) {
             clearMobileTooltip();
@@ -4508,6 +4525,20 @@ const FUSION_PRESETS = [
           hoverPopover.classList.add("hidden");
         }
       });
+
+      if (isMobileChart && appState.pendingMobileHoverAnchor) {
+        const anchor = appState.pendingMobileHoverAnchor;
+        appState.pendingMobileHoverAnchor = null;
+        requestAnimationFrame(() => {
+          if (!svgEl.isConnected) return;
+          touchTooltipPinned = true;
+          updateHoverDayTable({
+            clientX: anchor.clientX,
+            clientY: anchor.clientY,
+            pointerType: "touch"
+          });
+        });
+      }
     }
 
     function renderTableauView(container, filteredWaves, filteredRows, seriesList) {
