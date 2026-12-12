@@ -700,7 +700,9 @@
       #evolutionChartWrapper {
         position: relative;
         overflow: hidden;
-        touch-action: none;
+        /* Autoriser le défilement natif dans l'infobulle ; le SVG conserve
+           touch-action:none et ses gestes personnalisés. */
+        touch-action: pan-y;
         overscroll-behavior: contain;
       }
 
@@ -726,6 +728,8 @@
         overflow: auto;
         overscroll-behavior: contain;
         pointer-events: auto;
+        touch-action: pan-y;
+        -webkit-overflow-scrolling: touch;
         font-size: 9px;
         border-radius: 0.65rem;
       }
@@ -4075,6 +4079,7 @@ const FUSION_PRESETS = [
       let activeTouches = new Map();
       let mobilePinch = null;
       let mobileSingleGesture = null;
+      let mobileTooltipScrollGesture = false;
       let ignoreSyntheticMouseUntil = 0;
       let verticalScrollFrame = 0;
       let pendingVerticalScroll = 0;
@@ -4195,6 +4200,15 @@ const FUSION_PRESETS = [
 
       chartWrapper.addEventListener("touchstart", (event) => {
         if (!isMobileChart) return;
+        // Un doigt posé dans l'infobulle doit pouvoir faire défiler son contenu,
+        // sans déclencher le déplacement du graphique ni le scroll de la page.
+        if (event.target?.closest?.("#hoverDayPopover")) {
+          mobileTooltipScrollGesture = true;
+          stopVerticalInertia();
+          rememberTouches(event.touches);
+          return;
+        }
+        mobileTooltipScrollGesture = false;
         event.preventDefault();
         stopVerticalInertia();
         pendingVerticalScroll = 0;
@@ -4266,8 +4280,12 @@ const FUSION_PRESETS = [
 
       chartWrapper.addEventListener("touchmove", (event) => {
         if (!isMobileChart) return;
-        event.preventDefault();
         rememberTouches(event.touches);
+        if (mobileTooltipScrollGesture || event.target?.closest?.("#hoverDayPopover")) {
+          // Ne pas appeler preventDefault : le navigateur fait défiler l'infobulle.
+          return;
+        }
+        event.preventDefault();
 
         if (mobilePinch) {
           const first = getTouchAt(event.touches, mobilePinch.ids[0]);
@@ -4430,6 +4448,13 @@ const FUSION_PRESETS = [
 
       const finishMobileTouches = (event) => {
         if (!isMobileChart) return;
+        if (mobileTooltipScrollGesture) {
+          rememberTouches(event.touches);
+          if (!event.touches.length || event.type === "touchcancel") {
+            mobileTooltipScrollGesture = false;
+          }
+          return;
+        }
         const ended = Array.from(event.changedTouches);
 
         if (mobilePinch) {
