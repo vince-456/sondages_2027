@@ -847,6 +847,10 @@
                 <input id="smoothingSlider" type="range" min="0" max="100" step="1" value="50" class="w-24 sm:w-28 accent-blue-600 cursor-pointer" />
                 <span id="smoothingValueBadge" class="text-xs font-mono font-bold text-blue-700 min-w-[38px] text-right">25%</span>
               </div>
+
+              <button id="toggleLocalRegressionBtn" type="button" data-loess="on" aria-label="Activer ou désactiver la régression locale LOESS" title="Activer ou désactiver la régression locale LOESS" class="loess-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border bg-slate-100 border-slate-200 text-slate-700 transition cursor-pointer">
+                Régression locale
+              </button>
             </div>
 
 
@@ -859,9 +863,6 @@
               </button>
               <button id="toggleCurvesBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border bg-blue-600 text-white border-blue-600 transition cursor-pointer">
                 Courbe
-              </button>
-              <button id="toggleLocalRegressionBtn" type="button" data-loess="on" aria-label="Activer ou désactiver la régression locale LOESS" title="Activer ou désactiver la régression locale LOESS" class="loess-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold border bg-slate-100 border-slate-200 text-slate-700 transition cursor-pointer">
-                Régression locale
               </button>
             </div>
           </div>
