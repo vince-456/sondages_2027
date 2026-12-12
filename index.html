@@ -695,13 +695,13 @@
         width: 100%;
       }
 
-      /* Tous les gestes sur le graphique sont traités par ses interactions mobiles.
-         Le défilement vertical de la page est reproduit en JavaScript à un doigt. */
+      /* Le navigateur gère nativement le défilement vertical sur le graphique.
+         Les gestes horizontaux et le pincement restent pilotés par le graphique. */
       #evolutionChartWrapper {
         position: relative;
         overflow: hidden;
-        touch-action: none;
-        overscroll-behavior: contain;
+        touch-action: pan-y;
+        overscroll-behavior-y: auto;
       }
 
       #evolutionSvg {
@@ -710,7 +710,7 @@
         min-width: 0;
         max-width: 100%;
         height: 420px;
-        touch-action: none;
+        touch-action: pan-y;
         user-select: none;
         -webkit-user-select: none;
         transform-origin: center center;
@@ -3934,7 +3934,7 @@ const FUSION_PRESETS = [
       // Gestes mobiles inspirés des graphiques financiers :
       // - deux doigts : zoom temporel ancré au milieu du pincement ;
       // - un doigt : inspection, puis déplacement horizontal si le graphique est zoomé ;
-      // - un glissement vertical : défilement normal de la page.
+      // - un glissement vertical : défilement natif du navigateur.
       // Les événements sont écoutés sur le conteneur pour capter aussi les gestes
       // qui commencent sur la bulle d'information superposée au SVG.
       let activeTouches = new Map();
@@ -3966,7 +3966,6 @@ const FUSION_PRESETS = [
 
       chartWrapper.addEventListener("touchstart", (event) => {
         if (!isMobileChart) return;
-        event.preventDefault();
         ignoreSyntheticMouseUntil = Date.now() + 1200;
         rememberTouches(event.touches);
 
@@ -4017,7 +4016,6 @@ const FUSION_PRESETS = [
             identifier: touch.identifier,
             startX: touch.clientX,
             startY: touch.clientY,
-            lastY: touch.clientY,
             startSvgX: toSvgX(touch.clientX),
             isPanning: false,
             isScrolling: false
@@ -4029,11 +4027,10 @@ const FUSION_PRESETS = [
             pointerType: "touch"
           });
         }
-      }, { passive: false });
+      }, { passive: true });
 
       chartWrapper.addEventListener("touchmove", (event) => {
         if (!isMobileChart) return;
-        event.preventDefault();
         rememberTouches(event.touches);
 
         if (mobilePinch) {
@@ -4131,9 +4128,7 @@ const FUSION_PRESETS = [
         }
 
         if (mobileSingleGesture.isScrolling) {
-          const scrollDelta = mobileSingleGesture.lastY - touch.clientY;
-          if (scrollDelta) window.scrollBy(0, scrollDelta);
-          mobileSingleGesture.lastY = touch.clientY;
+          // Le navigateur défile la page directement, sans animation JavaScript intermédiaire.
           return;
         }
 
@@ -4184,8 +4179,7 @@ const FUSION_PRESETS = [
             pointerType: "touch"
           });
         }
-        mobileSingleGesture.lastY = touch.clientY;
-      }, { passive: false });
+      }, { passive: true });
 
       const finishMobileTouches = (event) => {
         if (!isMobileChart) return;
