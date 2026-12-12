@@ -728,8 +728,8 @@
         overflow: auto;
         overscroll-behavior: contain;
         pointer-events: auto;
-        touch-action: pan-y;
-        -webkit-overflow-scrolling: touch;
+        /* Défilement vertical géré en JavaScript pour rester fiable sur mobile. */
+        touch-action: none;
         font-size: 9px;
         border-radius: 0.65rem;
       }
@@ -4080,6 +4080,8 @@ const FUSION_PRESETS = [
       let mobilePinch = null;
       let mobileSingleGesture = null;
       let mobileTooltipScrollGesture = false;
+      let mobileTooltipScrollTouchId = null;
+      let mobileTooltipScrollLastY = null;
       let ignoreSyntheticMouseUntil = 0;
       let verticalScrollFrame = 0;
       let pendingVerticalScroll = 0;
@@ -4203,12 +4205,22 @@ const FUSION_PRESETS = [
         // Un doigt posé dans l'infobulle doit pouvoir faire défiler son contenu,
         // sans déclencher le déplacement du graphique ni le scroll de la page.
         if (event.target?.closest?.("#hoverDayPopover")) {
-          mobileTooltipScrollGesture = true;
+          // Le contenu de l'infobulle est défilé manuellement : certains navigateurs
+          // mobiles ne déclenchent pas le scroll natif dans cette superposition.
           stopVerticalInertia();
           rememberTouches(event.touches);
+          if (event.touches.length === 1) {
+            const touch = event.touches[0];
+            mobileTooltipScrollGesture = true;
+            mobileTooltipScrollTouchId = touch.identifier;
+            mobileTooltipScrollLastY = touch.clientY;
+            event.preventDefault();
+          }
           return;
         }
         mobileTooltipScrollGesture = false;
+        mobileTooltipScrollTouchId = null;
+        mobileTooltipScrollLastY = null;
         event.preventDefault();
         stopVerticalInertia();
         pendingVerticalScroll = 0;
@@ -4281,8 +4293,18 @@ const FUSION_PRESETS = [
       chartWrapper.addEventListener("touchmove", (event) => {
         if (!isMobileChart) return;
         rememberTouches(event.touches);
-        if (mobileTooltipScrollGesture || event.target?.closest?.("#hoverDayPopover")) {
-          // Ne pas appeler preventDefault : le navigateur fait défiler l'infobulle.
+        if (mobileTooltipScrollGesture) {
+          event.preventDefault();
+          const touch = getTouchAt(event.touches, mobileTooltipScrollTouchId);
+          if (touch && mobileTooltipScrollLastY !== null) {
+            const deltaY = mobileTooltipScrollLastY - touch.clientY;
+            hoverPopover.scrollTop += deltaY;
+            mobileTooltipScrollLastY = touch.clientY;
+          }
+          return;
+        }
+        if (event.target?.closest?.("#hoverDayPopover")) {
+          event.preventDefault();
           return;
         }
         event.preventDefault();
@@ -4450,8 +4472,13 @@ const FUSION_PRESETS = [
         if (!isMobileChart) return;
         if (mobileTooltipScrollGesture) {
           rememberTouches(event.touches);
-          if (!event.touches.length || event.type === "touchcancel") {
+          const tooltipTouchEnded = Array.from(event.changedTouches).some(
+            (touch) => touch.identifier === mobileTooltipScrollTouchId
+          );
+          if (tooltipTouchEnded || event.type === "touchcancel") {
             mobileTooltipScrollGesture = false;
+            mobileTooltipScrollTouchId = null;
+            mobileTooltipScrollLastY = null;
           }
           return;
         }
