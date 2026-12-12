@@ -3505,20 +3505,10 @@ const FUSION_PRESETS = [
 
       // Groupe translatable pendant le glisser horizontal (zero re-render par frame)
       svgParts.push(`<g clip-path="url(#evolutionPlotClip)"><g id="panSeriesGroup">`);
-      for (const s of seriesList) {
-        const curvePoints = s.curvePoints || s.smoothedPoints;
-        if (appState.showCurves && curvePoints.length > 0) {
-          const dPath = curvePoints
-            .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${scaleX(pt.timestamp).toFixed(1)} ${scaleY(pt.smoothedValue).toFixed(1)}`)
-            .join(" ");
-          svgParts.push(
-            `<path d="${dPath}" fill="none" stroke="${s.color}" stroke-width="${s.isFusion ? 2.25 : 1.725}" ${
-              s.isFusion ? 'stroke-dasharray="5.25 3"' : ""
-            } stroke-linecap="round" stroke-linejoin="round" />`
-          );
-        }
-
-        if (appState.showTransparentPoints) {
+      // 1) Tous les points transparents sont dessinés en premier,
+      // afin qu'ils restent toujours derrière les courbes de toutes les séries.
+      if (appState.showTransparentPoints) {
+        for (const s of seriesList) {
           for (const rp of s.displayPoints || s.rawPoints) {
             const cx = scaleX(rp.timestamp).toFixed(1);
             const cy = scaleY(rp.value).toFixed(1);
@@ -3535,26 +3525,46 @@ const FUSION_PRESETS = [
             );
           }
         }
+      }
 
-        // Les marqueurs reprennent exactement les sommets utilisés par le tracé de la courbe.
-        // Les points transparents des sondages restent indépendants et inchangés.
-        const curveMarkerPoints = s.curvePoints || s.smoothedPoints;
-        if (appState.showCurvePoints && curveMarkerPoints.length > 0) {
-          for (const sp of curveMarkerPoints) {
-            const cx = scaleX(sp.timestamp).toFixed(1);
-            const cy = scaleY(sp.smoothedValue).toFixed(1);
-            const kind = appState.localRegressionEnabled
-              ? appState.smoothingPct === 0
-                ? `LOESS activé, portée minimale (0%) — ${appState.aggregationMode === "raw" ? "résultats bruts" : "moyennes par vague"}`
-                : `régression locale LOESS (portée ${appState.smoothingPct}%)`
-              : appState.smoothingPct === 0
-                ? appState.aggregationMode === "raw"
-                  ? "scénario brut (0% lissage)"
-                  : "moyenne vague (0% lissage)"
-                : `lissé ${appState.smoothingPct}%`;
+      // 2) Les courbes sont tracées au-dessus de tous les points transparents.
+      if (appState.showCurves) {
+        for (const s of seriesList) {
+          const curvePoints = s.curvePoints || s.smoothedPoints;
+          if (curvePoints.length > 0) {
+            const dPath = curvePoints
+              .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${scaleX(pt.timestamp).toFixed(1)} ${scaleY(pt.smoothedValue).toFixed(1)}`)
+              .join(" ");
             svgParts.push(
-              `<circle cx="${cx}" cy="${cy}" r="${s.isFusion ? 3.225 : 2.625}" fill="#ffffff" stroke="${s.color}" stroke-width="1.5" class="chart-pt" data-series="${s.name}" data-val="${sp.smoothedValue.toFixed(1)}" data-date="${sp.date}" data-sondeur="${sp.sondeur || kind}" data-kind="${kind}" data-color="${s.color}" />`
+              `<path d="${dPath}" fill="none" stroke="${s.color}" stroke-width="${s.isFusion ? 2.25 : 1.725}" ${
+                s.isFusion ? 'stroke-dasharray="5.25 3"' : ""
+              } stroke-linecap="round" stroke-linejoin="round" />`
             );
+          }
+        }
+      }
+
+      // 3) Les marqueurs blancs restent au premier plan, exactement sur leur courbe.
+      if (appState.showCurvePoints) {
+        for (const s of seriesList) {
+          const curveMarkerPoints = s.curvePoints || s.smoothedPoints;
+          if (curveMarkerPoints.length > 0) {
+            for (const sp of curveMarkerPoints) {
+              const cx = scaleX(sp.timestamp).toFixed(1);
+              const cy = scaleY(sp.smoothedValue).toFixed(1);
+              const kind = appState.localRegressionEnabled
+                ? appState.smoothingPct === 0
+                  ? `LOESS activé, portée minimale (0%) — ${appState.aggregationMode === "raw" ? "résultats bruts" : "moyennes par vague"}`
+                  : `régression locale LOESS (portée ${appState.smoothingPct}%)`
+                : appState.smoothingPct === 0
+                  ? appState.aggregationMode === "raw"
+                    ? "scénario brut (0% lissage)"
+                    : "moyenne vague (0% lissage)"
+                  : `lissé ${appState.smoothingPct}%`;
+              svgParts.push(
+                `<circle cx="${cx}" cy="${cy}" r="${s.isFusion ? 3.225 : 2.625}" fill="#ffffff" stroke="${s.color}" stroke-width="1.5" class="chart-pt" data-series="${s.name}" data-val="${sp.smoothedValue.toFixed(1)}" data-date="${sp.date}" data-sondeur="${sp.sondeur || kind}" data-kind="${kind}" data-color="${s.color}" />`
+              );
+            }
           }
         }
       }
