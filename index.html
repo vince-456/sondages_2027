@@ -4081,6 +4081,7 @@ const FUSION_PRESETS = [
       let mobileSingleGesture = null;
       let mobileTooltipScrollGesture = false;
       let mobileTooltipScrollTouchId = null;
+      let mobileTooltipScrollLastX = null;
       let mobileTooltipScrollLastY = null;
       let ignoreSyntheticMouseUntil = 0;
       let verticalScrollFrame = 0;
@@ -4213,6 +4214,7 @@ const FUSION_PRESETS = [
             const touch = event.touches[0];
             mobileTooltipScrollGesture = true;
             mobileTooltipScrollTouchId = touch.identifier;
+            mobileTooltipScrollLastX = touch.clientX;
             mobileTooltipScrollLastY = touch.clientY;
             event.preventDefault();
           }
@@ -4220,6 +4222,7 @@ const FUSION_PRESETS = [
         }
         mobileTooltipScrollGesture = false;
         mobileTooltipScrollTouchId = null;
+        mobileTooltipScrollLastX = null;
         mobileTooltipScrollLastY = null;
         event.preventDefault();
         stopVerticalInertia();
@@ -4296,9 +4299,16 @@ const FUSION_PRESETS = [
         if (mobileTooltipScrollGesture) {
           event.preventDefault();
           const touch = getTouchAt(event.touches, mobileTooltipScrollTouchId);
-          if (touch && mobileTooltipScrollLastY !== null) {
-            const deltaY = mobileTooltipScrollLastY - touch.clientY;
-            hoverPopover.scrollTop += deltaY;
+          if (touch) {
+            if (mobileTooltipScrollLastX !== null) {
+              const deltaX = mobileTooltipScrollLastX - touch.clientX;
+              hoverPopover.scrollLeft += deltaX;
+            }
+            if (mobileTooltipScrollLastY !== null) {
+              const deltaY = mobileTooltipScrollLastY - touch.clientY;
+              hoverPopover.scrollTop += deltaY;
+            }
+            mobileTooltipScrollLastX = touch.clientX;
             mobileTooltipScrollLastY = touch.clientY;
           }
           return;
@@ -4478,6 +4488,7 @@ const FUSION_PRESETS = [
           if (tooltipTouchEnded || event.type === "touchcancel") {
             mobileTooltipScrollGesture = false;
             mobileTooltipScrollTouchId = null;
+            mobileTooltipScrollLastX = null;
             mobileTooltipScrollLastY = null;
           }
           return;
