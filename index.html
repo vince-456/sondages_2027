@@ -2425,15 +2425,27 @@ const FUSION_PRESETS = [
       );
       const DAY_MS = 86400000;
 
-      return sortedPoints.map((point) => {
-        const nearest = sortedPoints
-          .map((candidate, index) => ({
-            point: candidate,
-            index,
-            distance: Math.abs(candidate.timestamp - point.timestamp)
-          }))
-          .sort((a, b) => a.distance - b.distance || a.index - b.index)
-          .slice(0, neighborCount);
+      return sortedPoints.map((point, index) => {
+        // Les points étant déjà triés par date, on développe deux pointeurs
+        // de part et d'autre de la date cible pour obtenir ses voisins les plus proches.
+        const nearest = [{ point, distance: 0 }];
+        let left = index - 1;
+        let right = index + 1;
+        while (nearest.length < neighborCount) {
+          const leftDistance = left >= 0
+            ? point.timestamp - sortedPoints[left].timestamp
+            : Infinity;
+          const rightDistance = right < sortedPoints.length
+            ? sortedPoints[right].timestamp - point.timestamp
+            : Infinity;
+          if (leftDistance <= rightDistance) {
+            nearest.push({ point: sortedPoints[left], distance: leftDistance });
+            left -= 1;
+          } else {
+            nearest.push({ point: sortedPoints[right], distance: rightDistance });
+            right += 1;
+          }
+        }
 
         const bandwidthDays = Math.max(
           1 / DAY_MS,
