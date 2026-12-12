@@ -9,7 +9,7 @@ on:
       - '.github/workflows/actualiser-csv.yml'
   schedule:
     # Toutes les heures
-    - cron: "17 * * * *"
+    - cron: "23 * * * *"
   workflow_dispatch:
 
 permissions:
