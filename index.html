@@ -695,13 +695,13 @@
         width: 100%;
       }
 
-      /* Le navigateur gère nativement le défilement vertical sur le graphique.
-         Les gestes horizontaux et le pincement restent pilotés par le graphique. */
+      /* Les gestes du graphique sont pilotés ensemble pour préserver le zoom
+         et le déplacement horizontal ; le défilement vertical est lissé en JavaScript. */
       #evolutionChartWrapper {
         position: relative;
         overflow: hidden;
-        touch-action: pan-y;
-        overscroll-behavior-y: auto;
+        touch-action: none;
+        overscroll-behavior: contain;
       }
 
       #evolutionSvg {
@@ -710,7 +710,7 @@
         min-width: 0;
         max-width: 100%;
         height: 420px;
-        touch-action: pan-y;
+        touch-action: none;
         user-select: none;
         -webkit-user-select: none;
         transform-origin: center center;
@@ -3933,14 +3933,78 @@ const FUSION_PRESETS = [
 
       // Gestes mobiles inspirés des graphiques financiers :
       // - deux doigts : zoom temporel ancré au milieu du pincement ;
-      // - un doigt : inspection, puis déplacement horizontal si le graphique est zoomé ;
-      // - un glissement vertical : défilement natif du navigateur.
+      // - un doigt : inspection, déplacement horizontal ou défilement vertical ;
+      // - le défilement vertical est animé sur les frames du navigateur avec inertie.
       // Les événements sont écoutés sur le conteneur pour capter aussi les gestes
       // qui commencent sur la bulle d'information superposée au SVG.
       let activeTouches = new Map();
       let mobilePinch = null;
       let mobileSingleGesture = null;
       let ignoreSyntheticMouseUntil = 0;
+      let verticalScrollFrame = 0;
+      let pendingVerticalScroll = 0;
+      let verticalScrollVelocity = 0;
+      let verticalScrollLastTime = 0;
+      let verticalInertiaFrame = 0;
+
+      const stopVerticalInertia = () => {
+        if (verticalInertiaFrame) cancelAnimationFrame(verticalInertiaFrame);
+        verticalInertiaFrame = 0;
+        verticalScrollVelocity = 0;
+      };
+
+      const queueVerticalScroll = (delta, now) => {
+        if (!delta) return;
+        const elapsed = verticalScrollLastTime ? Math.max(1, now - verticalScrollLastTime) : 16;
+        const instantVelocity = delta / elapsed;
+        verticalScrollVelocity = Math.max(-2.4, Math.min(2.4,
+          verticalScrollVelocity * 0.55 + instantVelocity * 0.45
+        ));
+        verticalScrollLastTime = now;
+        pendingVerticalScroll += delta;
+
+        if (!verticalScrollFrame) {
+          verticalScrollFrame = requestAnimationFrame(() => {
+            const scrollDelta = pendingVerticalScroll;
+            pendingVerticalScroll = 0;
+            verticalScrollFrame = 0;
+            if (scrollDelta) window.scrollBy(0, scrollDelta);
+          });
+        }
+      };
+
+      const startVerticalInertia = () => {
+        if (verticalScrollFrame) {
+          cancelAnimationFrame(verticalScrollFrame);
+          verticalScrollFrame = 0;
+        }
+        if (pendingVerticalScroll) {
+          window.scrollBy(0, pendingVerticalScroll);
+          pendingVerticalScroll = 0;
+        }
+        if (Math.abs(verticalScrollVelocity) < 0.035) {
+          verticalScrollVelocity = 0;
+          verticalScrollLastTime = 0;
+          return;
+        }
+
+        let previousFrameTime = performance.now();
+        const animateInertia = (now) => {
+          const elapsed = Math.min(32, Math.max(0, now - previousFrameTime));
+          previousFrameTime = now;
+          window.scrollBy(0, verticalScrollVelocity * elapsed);
+          verticalScrollVelocity *= Math.pow(0.965, elapsed / 16.67);
+
+          if (Math.abs(verticalScrollVelocity) >= 0.035) {
+            verticalInertiaFrame = requestAnimationFrame(animateInertia);
+          } else {
+            verticalInertiaFrame = 0;
+            verticalScrollVelocity = 0;
+            verticalScrollLastTime = 0;
+          }
+        };
+        verticalInertiaFrame = requestAnimationFrame(animateInertia);
+      };
 
       const getTouchDistance = (first, second) =>
         Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY);
@@ -3966,6 +4030,10 @@ const FUSION_PRESETS = [
 
       chartWrapper.addEventListener("touchstart", (event) => {
         if (!isMobileChart) return;
+        event.preventDefault();
+        stopVerticalInertia();
+        pendingVerticalScroll = 0;
+        verticalScrollLastTime = 0;
         ignoreSyntheticMouseUntil = Date.now() + 1200;
         rememberTouches(event.touches);
 
@@ -4016,6 +4084,7 @@ const FUSION_PRESETS = [
             identifier: touch.identifier,
             startX: touch.clientX,
             startY: touch.clientY,
+            lastY: touch.clientY,
             startSvgX: toSvgX(touch.clientX),
             isPanning: false,
             isScrolling: false
@@ -4027,10 +4096,11 @@ const FUSION_PRESETS = [
             pointerType: "touch"
           });
         }
-      }, { passive: true });
+      }, { passive: false });
 
       chartWrapper.addEventListener("touchmove", (event) => {
         if (!isMobileChart) return;
+        event.preventDefault();
         rememberTouches(event.touches);
 
         if (mobilePinch) {
@@ -4128,7 +4198,9 @@ const FUSION_PRESETS = [
         }
 
         if (mobileSingleGesture.isScrolling) {
-          // Le navigateur défile la page directement, sans animation JavaScript intermédiaire.
+          const scrollDelta = mobileSingleGesture.lastY - touch.clientY;
+          queueVerticalScroll(scrollDelta, performance.now());
+          mobileSingleGesture.lastY = touch.clientY;
           return;
         }
 
@@ -4179,7 +4251,8 @@ const FUSION_PRESETS = [
             pointerType: "touch"
           });
         }
-      }, { passive: true });
+        mobileSingleGesture.lastY = touch.clientY;
+      }, { passive: false });
 
       const finishMobileTouches = (event) => {
         if (!isMobileChart) return;
@@ -4233,11 +4306,15 @@ const FUSION_PRESETS = [
           touch.identifier === mobileSingleGesture.identifier
         )) {
           const wasPanning = mobileSingleGesture.isPanning;
+          const wasScrolling = mobileSingleGesture.isScrolling;
           mobileSingleGesture = null;
           if (wasPanning) {
             commitPan();
           } else {
             clearMobileTooltip();
+            if (wasScrolling && event.type === "touchend" && !event.touches.length) {
+              startVerticalInertia();
+            }
           }
         }
 
