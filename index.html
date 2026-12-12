@@ -4205,21 +4205,20 @@ const FUSION_PRESETS = [
         if (!isMobileChart) return;
         // Un doigt posé dans l'infobulle doit pouvoir faire défiler son contenu,
         // sans déclencher le déplacement du graphique ni le scroll de la page.
-        if (event.target?.closest?.("#hoverDayPopover")) {
-          // Le contenu de l'infobulle est défilé manuellement : certains navigateurs
-          // mobiles ne déclenchent pas le scroll natif dans cette superposition.
+        if (event.touches.length === 1 && event.target?.closest?.("#hoverDayPopover")) {
+          // Un seul doigt dans l'infobulle : défilement manuel de son contenu.
+          // Dès qu'un deuxième doigt apparaît, le geste redevient un pincement de zoom.
           stopVerticalInertia();
           rememberTouches(event.touches);
-          if (event.touches.length === 1) {
-            const touch = event.touches[0];
-            mobileTooltipScrollGesture = true;
-            mobileTooltipScrollTouchId = touch.identifier;
-            mobileTooltipScrollLastX = touch.clientX;
-            mobileTooltipScrollLastY = touch.clientY;
-            event.preventDefault();
-          }
+          const touch = event.touches[0];
+          mobileTooltipScrollGesture = true;
+          mobileTooltipScrollTouchId = touch.identifier;
+          mobileTooltipScrollLastX = touch.clientX;
+          mobileTooltipScrollLastY = touch.clientY;
+          event.preventDefault();
           return;
         }
+        // Priorité au zoom à deux doigts, même si le doigt vient de l'infobulle.
         mobileTooltipScrollGesture = false;
         mobileTooltipScrollTouchId = null;
         mobileTooltipScrollLastX = null;
@@ -4296,7 +4295,7 @@ const FUSION_PRESETS = [
       chartWrapper.addEventListener("touchmove", (event) => {
         if (!isMobileChart) return;
         rememberTouches(event.touches);
-        if (mobileTooltipScrollGesture) {
+        if (mobileTooltipScrollGesture && event.touches.length === 1) {
           event.preventDefault();
           const touch = getTouchAt(event.touches, mobileTooltipScrollTouchId);
           if (touch) {
@@ -4313,7 +4312,14 @@ const FUSION_PRESETS = [
           }
           return;
         }
-        if (event.target?.closest?.("#hoverDayPopover")) {
+        if (event.touches.length >= 2) {
+          // Si un deuxième doigt est posé pendant le défilement de l'infobulle,
+          // basculer immédiatement vers la gestion du pincement.
+          mobileTooltipScrollGesture = false;
+          mobileTooltipScrollTouchId = null;
+          mobileTooltipScrollLastX = null;
+          mobileTooltipScrollLastY = null;
+        } else if (event.target?.closest?.("#hoverDayPopover")) {
           event.preventDefault();
           return;
         }
