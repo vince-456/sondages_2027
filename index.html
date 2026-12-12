@@ -839,9 +839,19 @@
                 <button type="button" data-agg="raw" class="agg-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:text-slate-900 transition cursor-pointer">
                   Résultat bruts
                 </button>
-                <button type="button" data-agg="loess" title="Régression locale calculée sur les moyennes par vague, en tenant compte des dates réelles." class="agg-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:text-slate-900 transition cursor-pointer">
-                  Régression locale (LOESS)
-                </button>
+
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-xs font-semibold text-slate-500 whitespace-nowrap">Régression locale :</span>
+                <div class="inline-flex flex-wrap rounded-lg bg-slate-100 p-0.5">
+                  <button type="button" data-loess="off" class="loess-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white shadow-2xs transition cursor-pointer">
+                    Sans régression locale
+                  </button>
+                  <button type="button" data-loess="on" title="Applique une régression locale LOESS aux observations du mode d’agrégation choisi." class="loess-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:text-slate-900 transition cursor-pointer">
+                    Avec régression locale
+                  </button>
+                </div>
               </div>
 
               <div class="flex items-center gap-2 bg-slate-50 border border-slate-200/90 rounded-lg px-2.5 py-1">
@@ -2487,7 +2497,7 @@ const FUSION_PRESETS = [
     }
 
     function smoothPointsForAggregation(points, smoothingPct) {
-      return appState.aggregationMode === "loess"
+      return appState.localRegressionEnabled
         ? applyLocalLinearRegression(points, smoothingPct)
         : smoothNonnegativePoints(points, smoothingPct);
     }
@@ -2502,6 +2512,7 @@ const FUSION_PRESETS = [
       startDate: null,
       endDate: null,
       aggregationMode: "wave",
+      localRegressionEnabled: false,
       smoothingPct: 50,
       showTransparentPoints: true,
       showCurvePoints: true,
@@ -2615,6 +2626,9 @@ const FUSION_PRESETS = [
       });
       document.querySelectorAll(".agg-btn").forEach((button) => {
         setStateToggle(button, button.dataset.agg === appState.aggregationMode);
+      });
+      document.querySelectorAll(".loess-btn").forEach((button) => {
+        setStateToggle(button, (button.dataset.loess === "on") === appState.localRegressionEnabled);
       });
       document.querySelectorAll(".preset-btn").forEach((button) => {
         const range = getPresetDateRange(button.dataset.preset, minDate, maxDate);
@@ -3196,7 +3210,7 @@ const FUSION_PRESETS = [
       document.getElementById("smoothingValueBadge").textContent = `${sCfg.pct}%`;
       const smoothingLabel = document.querySelector('label[for="smoothingSlider"]');
       if (smoothingLabel) {
-        smoothingLabel.textContent = appState.aggregationMode === "loess" ? "Portée LOESS :" : "Lissage :";
+        smoothingLabel.textContent = appState.localRegressionEnabled ? "Portée LOESS :" : "Lissage :";
       }
       syncMainControlButtons(minDate, maxDate);
       syncDrawerLayout();
@@ -3515,8 +3529,6 @@ const FUSION_PRESETS = [
                 ? "max vague"
                 : appState.aggregationMode === "wave_min"
                 ? "min vague"
-                : appState.aggregationMode === "loess"
-                ? "moyenne vague (base LOESS)"
                 : "moyenne vague";
             svgParts.push(
               `<circle cx="${cx}" cy="${cy}" r="${s.isFusion ? 3 : 2.4}" fill="${s.color}" fill-opacity="0.48" stroke="#ffffff" stroke-width="0.6" class="chart-pt" data-series="${s.name}" data-val="${rp.value.toFixed(1)}" data-date="${rp.date}" data-sondeur="${rp.sondeur}" data-kind="${kind}" data-color="${s.color}" />`
@@ -3531,9 +3543,9 @@ const FUSION_PRESETS = [
           for (const sp of curveMarkerPoints) {
             const cx = scaleX(sp.timestamp).toFixed(1);
             const cy = scaleY(sp.smoothedValue).toFixed(1);
-            const kind = appState.aggregationMode === "loess"
+            const kind = appState.localRegressionEnabled
               ? appState.smoothingPct === 0
-                ? "LOESS sans lissage (0%)"
+                ? `LOESS activé, portée minimale (0%) — ${appState.aggregationMode === "raw" ? "résultats bruts" : "moyennes par vague"}`
                 : `régression locale LOESS (portée ${appState.smoothingPct}%)`
               : appState.smoothingPct === 0
                 ? appState.aggregationMode === "raw"
@@ -5595,6 +5607,13 @@ const FUSION_PRESETS = [
     document.querySelectorAll(".agg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         appState.aggregationMode = btn.dataset.agg;
+        renderAll();
+      });
+    });
+
+    document.querySelectorAll(".loess-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        appState.localRegressionEnabled = btn.dataset.loess === "on";
         renderAll();
       });
     });
