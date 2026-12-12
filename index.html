@@ -718,14 +718,29 @@
 
       #hoverDayPopover {
         box-sizing: border-box;
-        width: min(420px, calc(100% - 16px));
-        min-width: min(230px, calc(100% - 16px));
+        width: min(350px, calc(100% - 16px));
+        min-width: min(195px, calc(100% - 16px));
         max-width: calc(100% - 16px);
-        max-height: 46vh;
+        max-height: 40vh;
+        padding: 0.45rem !important;
         overflow: auto;
         overscroll-behavior: contain;
         pointer-events: auto;
-        font-size: 10px;
+        font-size: 9px;
+        border-radius: 0.65rem;
+      }
+
+      #hoverDayPopover table {
+        font-size: 9px;
+      }
+
+      #hoverDayPopover th,
+      #hoverDayPopover td {
+        padding: 0.15rem 0.2rem !important;
+      }
+
+      #hoverDayPopover .truncate {
+        max-width: 92px;
       }
 
     }
@@ -4459,16 +4474,25 @@ const FUSION_PRESETS = [
           mobileSingleGesture = null;
           if (wasPanning) {
             commitPan();
-          } else {
+          } else if (wasScrolling) {
             clearMobileTooltip();
-            if (wasScrolling && event.type === "touchend" && !event.touches.length) {
+            if (event.type === "touchend" && !event.touches.length) {
               startVerticalInertia();
             }
+          } else if (event.type === "touchend") {
+            // Après une simple inspection, garder le repère et l'infobulle
+            // à la dernière position touchée jusqu'à la prochaine interaction.
+            touchTooltipPinned = true;
+          } else {
+            // Un touchcancel ne représente pas un relâchement volontaire.
+            clearMobileTooltip();
           }
         }
 
         rememberTouches(event.touches);
-        if (!event.touches.length) clearMobileTooltip();
+        if (!event.touches.length && event.type === "touchcancel") {
+          clearMobileTooltip();
+        }
       };
 
       chartWrapper.addEventListener("touchend", finishMobileTouches, { passive: false });
