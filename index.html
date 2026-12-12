@@ -3423,9 +3423,11 @@ const FUSION_PRESETS = [
           }
         }
 
-        const displaySmoothedPoints = s.displaySmoothedPoints || s.smoothedPoints;
-        if (appState.showCurvePoints && displaySmoothedPoints.length > 0) {
-          for (const sp of displaySmoothedPoints) {
+        // Les marqueurs reprennent exactement les sommets utilisés par le tracé de la courbe.
+        // Les points transparents des sondages restent indépendants et inchangés.
+        const curveMarkerPoints = s.curvePoints || s.smoothedPoints;
+        if (appState.showCurvePoints && curveMarkerPoints.length > 0) {
+          for (const sp of curveMarkerPoints) {
             const cx = scaleX(sp.timestamp).toFixed(1);
             const cy = scaleY(sp.smoothedValue).toFixed(1);
             const kind =
