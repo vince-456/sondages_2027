@@ -832,12 +832,15 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-xs font-semibold text-slate-500">Agrégation :</span>
-              <div class="inline-flex rounded-lg bg-slate-100 p-0.5">
+              <div class="inline-flex flex-wrap rounded-lg bg-slate-100 p-0.5">
                 <button type="button" data-agg="wave" class="agg-btn px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-600 text-white shadow-2xs transition cursor-pointer">
                   Moyenne par vague de sondage
                 </button>
                 <button type="button" data-agg="raw" class="agg-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:text-slate-900 transition cursor-pointer">
                   Résultat bruts
+                </button>
+                <button type="button" data-agg="loess" title="Régression locale calculée sur les moyennes par vague, en tenant compte des dates réelles." class="agg-btn px-2.5 py-1 rounded-md text-xs font-semibold text-slate-700 hover:text-slate-900 transition cursor-pointer">
+                  Régression locale (LOESS)
                 </button>
               </div>
 
@@ -2397,6 +2400,86 @@ const FUSION_PRESETS = [
       }));
     }
 
+
+    // Régression locale LOESS : chaque date est estimée par une régression linéaire
+    // pondérée (noyau tricube) sur ses voisins temporels les plus proches.
+    // La distance est mesurée en jours réels, pas en nombre d'index.
+    function applyLocalLinearRegression(points, smoothingPct) {
+      if (!Array.isArray(points) || points.length === 0) return [];
+      const sortedPoints = [...points].sort((a, b) => a.timestamp - b.timestamp);
+      const clamped = Math.max(0, Math.min(100, Number(smoothingPct) || 0));
+
+      if (clamped === 0 || sortedPoints.length < 3) {
+        return sortedPoints.map((point) => ({
+          ...point,
+          smoothedValue: Number(Math.max(0, point.value).toFixed(4))
+        }));
+      }
+
+      // 18% à 90% des dates voisines : le curseur règle la portée locale,
+      // sans transformer la courbe en droite globale à 100%.
+      const spanFraction = 0.18 + (clamped / 100) * 0.72;
+      const neighborCount = Math.min(
+        sortedPoints.length,
+        Math.max(3, Math.ceil(sortedPoints.length * spanFraction))
+      );
+      const DAY_MS = 86400000;
+
+      return sortedPoints.map((point) => {
+        const nearest = sortedPoints
+          .map((candidate, index) => ({
+            point: candidate,
+            index,
+            distance: Math.abs(candidate.timestamp - point.timestamp)
+          }))
+          .sort((a, b) => a.distance - b.distance || a.index - b.index)
+          .slice(0, neighborCount);
+
+        const bandwidthDays = Math.max(
+          1 / DAY_MS,
+          (nearest[nearest.length - 1].distance / DAY_MS) * 1.000001
+        );
+
+        let sumW = 0;
+        let sumX = 0;
+        let sumY = 0;
+        let sumXX = 0;
+        let sumXY = 0;
+
+        for (const neighbor of nearest) {
+          const x = (neighbor.point.timestamp - point.timestamp) / DAY_MS;
+          const ratio = Math.min(1, Math.abs(x) / bandwidthDays);
+          const weight = Math.pow(1 - Math.pow(ratio, 3), 3);
+          if (weight <= 1e-12) continue;
+
+          sumW += weight;
+          sumX += weight * x;
+          sumY += weight * neighbor.point.value;
+          sumXX += weight * x * x;
+          sumXY += weight * x * neighbor.point.value;
+        }
+
+        const determinant = sumW * sumXX - sumX * sumX;
+        let estimate = determinant > 1e-12
+          ? (sumY * sumXX - sumX * sumXY) / determinant
+          : sumW > 0
+          ? sumY / sumW
+          : point.value;
+
+        if (!Number.isFinite(estimate)) estimate = point.value;
+        return {
+          ...point,
+          smoothedValue: Number(Math.max(0, estimate).toFixed(4))
+        };
+      });
+    }
+
+    function smoothPointsForAggregation(points, smoothingPct) {
+      return appState.aggregationMode === "loess"
+        ? applyLocalLinearRegression(points, smoothingPct)
+        : smoothNonnegativePoints(points, smoothingPct);
+    }
+
     // =========================================================================
     // 2. ÉTAT GLOBAL DE L'APPLICATION
     // =========================================================================
@@ -2685,7 +2768,7 @@ const FUSION_PRESETS = [
           }));
       }
 
-      return smoothNonnegativePoints(baseCurvePoints, appState.smoothingPct);
+      return smoothPointsForAggregation(baseCurvePoints, appState.smoothingPct);
     }
 
     function isPollSurveyAllowed(row) {
@@ -2866,12 +2949,12 @@ const FUSION_PRESETS = [
             }));
         }
 
-        const smoothedPoints = smoothNonnegativePoints(baseCurvePoints, appState.smoothingPct);
+        const smoothedPoints = smoothPointsForAggregation(baseCurvePoints, appState.smoothingPct);
         const displayPoints =
-          appState.aggregationMode === "wave" ? averagePointsByPeriod(rawPoints) : rawPoints;
+          appState.aggregationMode !== "raw" ? averagePointsByPeriod(rawPoints) : rawPoints;
         const displaySmoothedPoints =
-          appState.aggregationMode === "wave"
-            ? smoothNonnegativePoints(displayPoints, appState.smoothingPct)
+          appState.aggregationMode !== "raw"
+            ? smoothPointsForAggregation(displayPoints, appState.smoothingPct)
             : smoothedPoints;
         const curveSource = appState.aggregationMode === "raw"
           ? pollRows.filter((r) => typeof r.scores[cand] === "number")
@@ -2913,7 +2996,7 @@ const FUSION_PRESETS = [
           displayPoints,
           smoothedPoints,
           displaySmoothedPoints,
-          curvePoints: buildSmoothedCurvePoints(curveRawPoints, appState.aggregationMode === "wave"),
+          curvePoints: buildSmoothedCurvePoints(curveRawPoints, appState.aggregationMode !== "raw"),
           minWin: vals.length > 0 ? Math.min(...vals) : null,
           maxWin: vals.length > 0 ? Math.max(...vals) : null,
           avgWin: vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null,
@@ -3009,12 +3092,12 @@ const FUSION_PRESETS = [
             }));
         }
 
-        const smoothedPoints = smoothNonnegativePoints(baseCurvePoints, appState.smoothingPct);
+        const smoothedPoints = smoothPointsForAggregation(baseCurvePoints, appState.smoothingPct);
         const displayPoints =
-          appState.aggregationMode === "wave" ? averagePointsByPeriod(fusionRawPoints) : fusionRawPoints;
+          appState.aggregationMode !== "raw" ? averagePointsByPeriod(fusionRawPoints) : fusionRawPoints;
         const displaySmoothedPoints =
-          appState.aggregationMode === "wave"
-            ? smoothNonnegativePoints(displayPoints, appState.smoothingPct)
+          appState.aggregationMode !== "raw"
+            ? smoothPointsForAggregation(displayPoints, appState.smoothingPct)
             : smoothedPoints;
         const curveSource = appState.aggregationMode === "raw" ? pollRows : pollWaves;
         const curveRawPoints = appState.aggregationMode === "raw"
@@ -3066,7 +3149,7 @@ const FUSION_PRESETS = [
           displayPoints,
           smoothedPoints,
           displaySmoothedPoints,
-          curvePoints: buildSmoothedCurvePoints(curveRawPoints, appState.aggregationMode === "wave"),
+          curvePoints: buildSmoothedCurvePoints(curveRawPoints, appState.aggregationMode !== "raw"),
           minWin: vals.length > 0 ? Math.min(...vals) : null,
           maxWin: vals.length > 0 ? Math.max(...vals) : null,
           avgWin: vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null,
@@ -3099,6 +3182,10 @@ const FUSION_PRESETS = [
       const sCfg = getSmoothingConfig(appState.smoothingPct);
       document.getElementById("smoothingSlider").value = String(sCfg.pct);
       document.getElementById("smoothingValueBadge").textContent = `${sCfg.pct}%`;
+      const smoothingLabel = document.querySelector('label[for="smoothingSlider"]');
+      if (smoothingLabel) {
+        smoothingLabel.textContent = appState.aggregationMode === "loess" ? "Portée LOESS :" : "Lissage :";
+      }
       syncMainControlButtons(minDate, maxDate);
       syncDrawerLayout();
       syncDrawerSections();
@@ -3313,9 +3400,9 @@ const FUSION_PRESETS = [
       } else {
         const vals = [];
         seriesList.forEach((s) => {
-          const displaySmoothedPoints = s.displaySmoothedPoints || s.smoothedPoints;
+          const curvePoints = s.curvePoints || s.displaySmoothedPoints || s.smoothedPoints;
           const displayPoints = s.displayPoints || s.rawPoints;
-          displaySmoothedPoints.forEach((p) => {
+          curvePoints.forEach((p) => {
             if (p.timestamp >= startTs && p.timestamp <= endTs) vals.push(p.smoothedValue);
           });
           if (appState.showTransparentPoints) {
@@ -3326,9 +3413,9 @@ const FUSION_PRESETS = [
         });
         if (vals.length === 0) {
           seriesList.forEach((s) => {
-            const displaySmoothedPoints = s.displaySmoothedPoints || s.smoothedPoints;
+            const curvePoints = s.curvePoints || s.displaySmoothedPoints || s.smoothedPoints;
             const displayPoints = s.displayPoints || s.rawPoints;
-            displaySmoothedPoints.forEach((p) => vals.push(p.smoothedValue));
+            curvePoints.forEach((p) => vals.push(p.smoothedValue));
             if (appState.showTransparentPoints) displayPoints.forEach((p) => vals.push(p.value));
           });
         }
@@ -3416,6 +3503,8 @@ const FUSION_PRESETS = [
                 ? "max vague"
                 : appState.aggregationMode === "wave_min"
                 ? "min vague"
+                : appState.aggregationMode === "loess"
+                ? "moyenne vague (base LOESS)"
                 : "moyenne vague";
             svgParts.push(
               `<circle cx="${cx}" cy="${cy}" r="${s.isFusion ? 3 : 2.4}" fill="${s.color}" fill-opacity="0.48" stroke="#ffffff" stroke-width="0.6" class="chart-pt" data-series="${s.name}" data-val="${rp.value.toFixed(1)}" data-date="${rp.date}" data-sondeur="${rp.sondeur}" data-kind="${kind}" data-color="${s.color}" />`
@@ -3430,11 +3519,14 @@ const FUSION_PRESETS = [
           for (const sp of curveMarkerPoints) {
             const cx = scaleX(sp.timestamp).toFixed(1);
             const cy = scaleY(sp.smoothedValue).toFixed(1);
-            const kind =
-              appState.smoothingPct === 0
-                ? appState.aggregationMode === "wave"
-                  ? "moyenne vague (0% lissage)"
-                  : "scénario brut (0% lissage)"
+            const kind = appState.aggregationMode === "loess"
+              ? appState.smoothingPct === 0
+                ? "LOESS sans lissage (0%)"
+                : `régression locale LOESS (portée ${appState.smoothingPct}%)`
+              : appState.smoothingPct === 0
+                ? appState.aggregationMode === "raw"
+                  ? "scénario brut (0% lissage)"
+                  : "moyenne vague (0% lissage)"
                 : `lissé ${appState.smoothingPct}%`;
             svgParts.push(
               `<circle cx="${cx}" cy="${cy}" r="${s.isFusion ? 3.225 : 2.625}" fill="#ffffff" stroke="${s.color}" stroke-width="1.5" class="chart-pt" data-series="${s.name}" data-val="${sp.smoothedValue.toFixed(1)}" data-date="${sp.date}" data-sondeur="${sp.sondeur || kind}" data-kind="${kind}" data-color="${s.color}" />`
