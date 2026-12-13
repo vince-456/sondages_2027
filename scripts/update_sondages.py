@@ -795,7 +795,6 @@ def parse_all_first_tour_events(rendered_html: str):
             start_date, end_date, event_text = extracted
             events.append({
                 "Date": start_date.isoformat(),
-                "Date de fin": end_date.isoformat() if end_date != start_date else "",
                 "Catégorie": categorize_event(event_text),
                 "Événement": event_text,
             })
@@ -830,20 +829,20 @@ def parse_all_first_tour_events(rendered_html: str):
 
 def write_events_csv(events: list[dict[str, str]], revision_id: int) -> None:
     """Écrit le CSV d'événements atomiquement, séparément du CSV des sondages."""
+    # La révision reste incluse dans l'URL source via oldid, sans colonne dédiée.
     headers = [
         "Date",
-        "Date de fin",
         "Catégorie",
         "Événement",
         "Source",
-        "Révision Wikipédia",
     ]
     source_url = f"{WIKIPEDIA_PAGE_URL}?oldid={revision_id}"
     rows = [
         {
-            **event,
+            "Date": event["Date"],
+            "Catégorie": event["Catégorie"],
+            "Événement": event["Événement"],
             "Source": source_url,
-            "Révision Wikipédia": str(revision_id),
         }
         for event in events
     ]
