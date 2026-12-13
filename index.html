@@ -2829,8 +2829,9 @@ const FUSION_PRESETS = [
     }
 
     function isPollSurveyAllowed(row, qualifyingSondeurDates = null) {
-      // Le filtre s'applique à UNE ligne CSV, jamais à une vague ou à un groupe
-      // de lignes partageant date, institut ou taille d'échantillon.
+      // Les candidats sont évalués sur chaque ligne CSV.
+      // Le mode ET des instituts vérifie d'abord que tous sont présents dans la même vague,
+      // puis conserve ou masque individuellement les lignes de ces instituts.
       if (appState.pollFilterMode === "none") return true;
 
       const selectedCandidates = Array.from(appState.pollFilterCandidates);
