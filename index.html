@@ -501,13 +501,13 @@
         top: 1.75rem;
         left: calc(100% - 2.2rem);
         right: auto;
+        box-sizing: border-box;
         width: 2.2rem;
         height: 4.25rem;
         transform: none;
         flex-direction: column;
         gap: 0;
         border: 1px solid #cbd5e1;
-        border-left: 0;
         border-radius: 0.85rem 0 0 0.85rem;
         box-shadow: -5px 4px 15px rgb(15 23 42 / 9%);
       }
@@ -546,11 +546,11 @@
         top: 1.75rem;
         left: 0;
         right: auto;
+        box-sizing: border-box;
         width: 2.2rem;
         height: 4.25rem;
         transform: none;
         border: 1px solid #cbd5e1;
-        border-left: 0;
         border-radius: 0.85rem 0 0 0.85rem;
       }
 
@@ -3946,12 +3946,16 @@ const FUSION_PRESETS = [
         const leftPos = Math.max(8, Math.min(wrapRect.width - popW - 8, preferredLeft));
         let topPos = Math.max(8, Math.min(wrapRect.height - popH - 8, relY - popH / 2));
 
-        // Sur mobile, le graphique peut être partiellement hors écran après défilement :
-        // le tooltip se place alors au-dessus ou au-dessous du point pour rester visible.
+        // Sur mobile, conserver l'infobulle dans la zone visible du graphique.
+        // Lors d'une interaction tactile, la placer en haut du graphique plutôt que sous le doigt.
         if (window.matchMedia("(max-width: 1279px)").matches) {
           const minVisibleTop = 8 - wrapRect.top;
           const maxVisibleTop = window.innerHeight - popH - 8 - wrapRect.top;
-          topPos = Math.max(minVisibleTop, Math.min(maxVisibleTop, relY - popH / 2));
+          const isTouchOnMobile = isMobileChart && e.pointerType === "touch";
+          const preferredMobileTop = isTouchOnMobile
+            ? Math.max(8, 8 - wrapRect.top)
+            : relY - popH / 2;
+          topPos = Math.max(minVisibleTop, Math.min(maxVisibleTop, preferredMobileTop));
         }
 
         hoverPopover.style.left = `${leftPos}px`;
