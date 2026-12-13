@@ -805,7 +805,6 @@ def parse_all_first_tour_events(rendered_html: str):
     for event in events:
         key = (
             event["Date"],
-            event["Date de fin"],
             normalize(event["Événement"]),
         )
         unique.setdefault(key, event)
