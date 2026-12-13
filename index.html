@@ -9,6 +9,27 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
+    .event-marker {
+      fill: #64748b;
+      fill-opacity: 0.16;
+      stroke: #64748b;
+      stroke-opacity: 0.28;
+      stroke-width: 1.1;
+      cursor: pointer;
+      transform-box: fill-box;
+      transform-origin: center;
+      transition: fill-opacity 160ms ease, stroke-opacity 160ms ease, transform 160ms ease, filter 160ms ease;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .event-marker:hover {
+        fill-opacity: 0.30;
+        stroke-opacity: 0.7;
+        transform: scale(1.14);
+        filter: drop-shadow(0 1px 2px rgb(15 23 42 / 18%));
+      }
+    }
+
     .state-toggle {
       transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
     }
@@ -3691,7 +3712,7 @@ const FUSION_PRESETS = [
       eventMarkerGroups.forEach((group, groupIndex) => {
         const count = group.events.length;
         const centerX = group.sumX / count;
-        const markerSize = count > 1 ? 20 : 15;
+        const markerSize = 15;
         const markerX = centerX - markerSize / 2;
         const markerY = eventMarkerY - markerSize / 2;
 
@@ -3700,14 +3721,14 @@ const FUSION_PRESETS = [
           '" x="' + markerX.toFixed(2) +
           '" y="' + markerY.toFixed(2) +
           '" width="' + markerSize + '" height="' + markerSize +
-          '" rx="2.5" fill="#64748b" stroke="#ffffff" stroke-width="1.4" style="cursor:pointer" />'
+          '" rx="3.5" />'
         );
 
         if (count > 1) {
           svgParts.push(
             '<text x="' + centerX.toFixed(2) +
             '" y="' + (eventMarkerY + 3.2).toFixed(2) +
-            '" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff" pointer-events="none">' +
+            '" text-anchor="middle" font-size="9" font-weight="700" fill="#475569" pointer-events="none">' +
             count + '</text>'
           );
         }
