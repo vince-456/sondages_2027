@@ -718,24 +718,34 @@ def extract_event_date_and_text(value: str):
 
 
 def categorize_event(value: str) -> str:
-    """Attribue une catégorie lisible sans déduire d'information absente."""
+    """Attribue une catégorie principale, pour garder une frise lisible."""
     key = normalize(value)
-    categories = []
 
+    # Une seule catégorie principale évite les libellés cumulant tous les mots
+    # présents dans la phrase (par exemple « retrait / candidature / alliance »).
     if re.search(r"\b(rallie|rallient|ralliement|rejoint|rejoignent|se range derriere)\b", key):
-        categories.append("Ralliement")
+        return "Ralliement"
     if re.search(r"\b(retire|retirent|retrait|renonce|renoncent|se retire)\b", key):
-        categories.append("Retrait")
-    if re.search(r"\b(candidature|candidat|candidate|candidats|candidates|officialise|declare sa candidature)\b", key):
-        categories.append("Candidature")
+        return "Retrait"
+    if re.search(r"\b(debat|debats)\b", key):
+        return "Débat"
     if re.search(r"\b(primaire|primaires|investiture)\b", key):
-        categories.append("Primaire")
+        return "Primaire"
+    if re.search(r"\b(condamne|condamnee|condamnation|ineligi|proces)\b", key):
+        return "Judiciaire"
+    if re.search(r"\b(nomme|nommee|nomination)\b", key):
+        return "Nomination"
+    if re.search(r"\b(elu|elue|reeelu|reelection|remporte)\b", key):
+        return "Élection"
+    if re.search(r"\b(tombe|demission|non confiance|gouvernement)\b", key):
+        return "Gouvernement"
+    if re.search(r"\b(candidature|candidat|candidate|officialise|declare sa candidature|se declare candidat)\b", key):
+        return "Candidature"
     if re.search(r"\b(alliance|accord|s allie|s allient)\b", key):
-        categories.append("Alliance")
+        return "Alliance"
     if re.search(r"\b(soutien|soutient|soutiennent|apporte son soutien)\b", key):
-        categories.append("Soutien")
-
-    return " / ".join(dict.fromkeys(categories)) if categories else "Politique"
+        return "Soutien"
+    return "Politique"
 
 
 def parse_all_first_tour_events(rendered_html: str):
