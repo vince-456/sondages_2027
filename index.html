@@ -2770,7 +2770,10 @@ const FUSION_PRESETS = [
         return (appState.candidateMetrics[b]?.waveCount ?? 0) - (appState.candidateMetrics[a]?.waveCount ?? 0);
       });
 
-      const validDates = dataset.waves.map((w) => w.date).filter(Boolean);
+      const validDates = [
+        ...dataset.waves.map((w) => w.date),
+        ...(appState.events || []).map((event) => event.date)
+      ].filter(Boolean).sort();
       const minDate = validDates[0] || "2023-03-31";
       const maxDate = validDates[validDates.length - 1] || "2026-12-03";
 
