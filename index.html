@@ -1133,8 +1133,11 @@
                     </button>
                     <div id="drawerPollFilterCandidatesListBody" class="drawer-accordion" data-open="true">
                       <div class="drawer-accordion-inner space-y-2 px-2.5 pb-2.5 pt-2.5">
-                        <div class="flex items-center justify-between gap-2">
-                          <span id="pollFilterCandidateSelectionCount" class="text-[11px] font-mono font-semibold text-slate-500">0/0</span>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <div class="flex items-center gap-2">
+                            <span id="pollFilterCandidateSelectionCount" class="text-[11px] font-mono font-semibold text-slate-500">0/0</span>
+                            <button id="pollFilterCandidateLogicBtn" type="button" aria-pressed="false" aria-label="Logique OU entre les candidats sélectionnés" title="OU : au moins un candidat sélectionné doit être présent. Cliquer pour passer en ET." class="state-toggle inline-flex min-w-[2.4rem] items-center justify-center px-2 py-1 rounded text-[10px] font-bold border bg-slate-100 border-slate-200 text-slate-700 cursor-pointer">OU</button>
+                          </div>
                           <div class="flex gap-1">
                             <button id="selectAllPollFilterCandidatesBtn" type="button" class="px-2 py-1 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">Tout sélectionner</button>
                             <button id="clearPollFilterCandidatesBtn" type="button" class="px-2 py-1 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">Tout désélectionner</button>
@@ -2544,6 +2547,7 @@ const FUSION_PRESETS = [
       openFusionId: null,
       searchQuery: "",
       pollFilterMode: "none",
+      pollFilterCandidateLogic: "or",
       pollFilterCandidates: new Set(),
       pollFilterSondeurs: new Set(),
       pollFilterCandidateSearch: "",
@@ -2819,11 +2823,18 @@ const FUSION_PRESETS = [
       // de lignes partageant date, institut ou taille d'échantillon.
       if (appState.pollFilterMode === "none") return true;
 
-      const candidateMatch = Array.from(appState.pollFilterCandidates).some((candidate) =>
-        typeof row.scores[candidate] === "number" && Number.isFinite(row.scores[candidate])
+      const selectedCandidates = Array.from(appState.pollFilterCandidates);
+      const candidateMatch = selectedCandidates.length > 0 && (
+        appState.pollFilterCandidateLogic === "and"
+          ? selectedCandidates.every((candidate) =>
+              typeof row.scores[candidate] === "number" && Number.isFinite(row.scores[candidate])
+            )
+          : selectedCandidates.some((candidate) =>
+              typeof row.scores[candidate] === "number" && Number.isFinite(row.scores[candidate])
+            )
       );
       const sondeurMatch = appState.pollFilterSondeurs.has(row.sondeur);
-      // Les critères candidats/instituts sont combinés en OU pour cette seule ligne.
+      // La logique OU/ET s'applique aux candidats ; les instituts restent combinés en OU avec eux.
       const matches = candidateMatch || sondeurMatch;
       return appState.pollFilterMode === "include" ? matches : !matches;
     }
@@ -5484,6 +5495,17 @@ const FUSION_PRESETS = [
       const statusText = document.getElementById("pollFilterStatusText");
       const includeBtn = document.getElementById("pollFilterIncludeBtn");
       const excludeBtn = document.getElementById("pollFilterExcludeBtn");
+      const candidateLogicBtn = document.getElementById("pollFilterCandidateLogicBtn");
+      const candidateLogicLabel = appState.pollFilterCandidateLogic === "and"
+        ? "tous les candidats sélectionnés doivent être présents"
+        : "au moins un candidat sélectionné doit être présent";
+
+      candidateLogicBtn.textContent = appState.pollFilterCandidateLogic === "and" ? "ET" : "OU";
+      candidateLogicBtn.title = appState.pollFilterCandidateLogic === "and"
+        ? "ET : tous les candidats sélectionnés doivent être présents. Cliquer pour passer en OU."
+        : "OU : au moins un candidat sélectionné doit être présent. Cliquer pour passer en ET.";
+      candidateLogicBtn.setAttribute("aria-label", `Logique ${appState.pollFilterCandidateLogic === "and" ? "ET" : "OU"} entre les candidats sélectionnés`);
+      setStateToggle(candidateLogicBtn, appState.pollFilterCandidateLogic === "and");
 
       headerSummary.textContent = appState.pollFilterMode === "none"
         ? `${selectedCount} critère(s) sélectionné(s) · filtre inactif`
@@ -5496,7 +5518,7 @@ const FUSION_PRESETS = [
           ? appState.pollFilterMode === "include"
             ? "Aucun critère sélectionné : aucun sondage n'est affiché."
             : "Aucun critère sélectionné : aucun sondage n'est masqué."
-          : `${pollFilterModeLabel()} · chaque ligne CSV est vérifiée séparément ; au moins un critère sélectionné doit correspondre.`;
+          : `${pollFilterModeLabel()} · chaque ligne CSV est vérifiée séparément ; ${appState.pollFilterCandidates.size > 0 ? candidateLogicLabel : "les instituts sélectionnés sont vérifiés en OU"} ; les instituts restent combinés en OU.`;
       setStateToggle(includeBtn, appState.pollFilterMode === "include");
       setStateToggle(excludeBtn, appState.pollFilterMode === "exclude");
 
@@ -5641,8 +5663,14 @@ const FUSION_PRESETS = [
       renderAll();
     });
 
+    document.getElementById("pollFilterCandidateLogicBtn").addEventListener("click", () => {
+      appState.pollFilterCandidateLogic = appState.pollFilterCandidateLogic === "and" ? "or" : "and";
+      renderAllPreservingPollFilterScroll();
+    });
+
     document.getElementById("pollFilterResetModeBtn").addEventListener("click", () => {
       appState.pollFilterMode = "none";
+      appState.pollFilterCandidateLogic = "or";
       appState.pollFilterCandidates.clear();
       appState.pollFilterSondeurs.clear();
       appState.pollFilterCandidateSearch = "";
