@@ -3897,7 +3897,7 @@ const FUSION_PRESETS = [
               })
               .join("");
             const smCell =
-              appState.smoothingPct > 0
+              !isRawMode && appState.smoothingPct > 0
                 ? `<td class="py-1 px-1.5 text-right font-sans tabular-nums text-slate-500">${r.smoothedVal !== null ? r.smoothedVal.toFixed(1) + "%" : "—"}</td>`
                 : "";
             return `
@@ -3925,7 +3925,7 @@ const FUSION_PRESETS = [
                     <tr class="text-slate-500">
                       <th class="py-0.5 pr-2 text-left font-semibold">Candidat(e)(s) / Fusion(s)</th>
                       ${surveyHeaders}
-                      ${appState.smoothingPct > 0 ? `<th class="py-0.5 px-1.5 text-right font-semibold text-slate-400">Lissé</th>` : ""}
+                      ${!isRawMode && appState.smoothingPct > 0 ? `<th class="py-0.5 px-1.5 text-right font-semibold text-slate-400">Lissé</th>` : ""}
                     </tr>
                   </thead>
                   <tbody>${bodyRows}</tbody>
