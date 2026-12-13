@@ -8,8 +8,8 @@ on:
       - 'scripts/candidate_columns.json'
       - '.github/workflows/actualiser-csv.yml'
   schedule:
-    # Toutes les heures
-    - cron: "23 * * * *"
+    # Toutes les 30 minutes
+    - cron: "15,45 * * * *"
   workflow_dispatch:
 
 permissions:
