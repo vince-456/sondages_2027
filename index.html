@@ -3656,50 +3656,62 @@ const FUSION_PRESETS = [
       }
       svgParts.push(`</g>`);
 
-      // Marqueurs d'événements : carrés colorés, placés sous les libellés de dates.
-      const eventCategoryColors = {
-        "Candidature": "#2563eb",
-        "Retrait": "#dc2626",
-        "Ralliement": "#16a34a",
-        "Primaire": "#7c3aed",
-        "Débat": "#0891b2",
-        "Judiciaire": "#d97706",
-        "Élection": "#db2777",
-        "Nomination": "#0d9488",
-        "Gouvernement": "#475569",
-        "Alliance": "#ea580c",
-        "Soutien": "#ca8a04",
-        "Politique": "#64748b"
-      };
+      // Marqueurs d'événements : carrés gris sur une seule rangée.
+      // Le regroupement est calculé en pixels à chaque rendu : il évolue donc
+      // naturellement avec le zoom et évite le chevauchement des marqueurs.
       const visibleEvents = (appState.events || [])
-        .map((event, index) => ({ ...event, index }))
         .filter((event) => event.timestamp >= startTs && event.timestamp <= endTs)
         .sort((a, b) => a.timestamp - b.timestamp);
 
-      const eventLaneLastX = [];
-      const eventMarkerSize = 7;
-      const eventMarkerBaseY = 414;
-      const eventLaneGap = 9;
-      svgParts.push(`<g id="eventMarkersGroup">`);
+      const eventMarkerGroups = [];
+      const eventClusterMinDistance = 23;
       for (const event of visibleEvents) {
         const x = scaleX(event.timestamp);
-        let lane = eventLaneLastX.findIndex(
-          (lastX) => x - lastX >= eventMarkerSize + 3
-        );
-        if (lane === -1) lane = eventLaneLastX.length;
-        eventLaneLastX[lane] = x;
+        const previousGroup = eventMarkerGroups[eventMarkerGroups.length - 1];
 
-        const color = eventCategoryColors[event.category] || "#64748b";
-        const y = eventMarkerBaseY + lane * eventLaneGap;
-        svgParts.push(
-          '<rect class="event-marker" data-event-index="' + event.index +
-          '" x="' + (x - eventMarkerSize / 2).toFixed(2) +
-          '" y="' + (y - eventMarkerSize / 2).toFixed(2) +
-          '" width="' + eventMarkerSize + '" height="' + eventMarkerSize +
-          '" rx="1.5" fill="' + color +
-          '" stroke="#ffffff" stroke-width="1.2" style="cursor:pointer" />'
-        );
+        if (
+          previousGroup &&
+          x - previousGroup.lastX < eventClusterMinDistance
+        ) {
+          previousGroup.events.push(event);
+          previousGroup.lastX = x;
+          previousGroup.sumX += x;
+        } else {
+          eventMarkerGroups.push({
+            events: [event],
+            firstX: x,
+            lastX: x,
+            sumX: x
+          });
+        }
       }
+
+      const eventMarkerY = 417;
+      svgParts.push(`<g id="eventMarkersGroup">`);
+      eventMarkerGroups.forEach((group, groupIndex) => {
+        const count = group.events.length;
+        const centerX = group.sumX / count;
+        const markerSize = count > 1 ? 20 : 15;
+        const markerX = centerX - markerSize / 2;
+        const markerY = eventMarkerY - markerSize / 2;
+
+        svgParts.push(
+          '<rect class="event-marker" data-event-group-index="' + groupIndex +
+          '" x="' + markerX.toFixed(2) +
+          '" y="' + markerY.toFixed(2) +
+          '" width="' + markerSize + '" height="' + markerSize +
+          '" rx="2.5" fill="#64748b" stroke="#ffffff" stroke-width="1.4" style="cursor:pointer" />'
+        );
+
+        if (count > 1) {
+          svgParts.push(
+            '<text x="' + centerX.toFixed(2) +
+            '" y="' + (eventMarkerY + 3.2).toFixed(2) +
+            '" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff" pointer-events="none">' +
+            count + '</text>'
+          );
+        }
+      });
       svgParts.push(`</g></g>`);
 
       svgParts.push(`<line id="hoverCrosshairLine" x1="0" y1="${PAD.top}" x2="0" y2="${PAD.top + INNER_H}" stroke="#2563eb" stroke-width="0.9" stroke-dasharray="3 2.25" class="hidden pointer-events-none" />`);
@@ -4094,20 +4106,34 @@ const FUSION_PRESETS = [
         "Politique": "#64748b"
       }[category] || "#64748b");
 
-      function showEventPopover(eventRecord, point) {
+      function showEventPopover(eventRecords, point) {
         hoverLine.classList.add("hidden");
-        const color = getEventCategoryColor(eventRecord.category);
-        const dateLabel = formatFrenchIsoDate(eventRecord.date);
+        const records = Array.isArray(eventRecords) ? eventRecords : [eventRecords];
+        const eventItemsHtml = records.map((eventRecord, index) => {
+          const color = getEventCategoryColor(eventRecord.category);
+          const dateLabel = formatFrenchIsoDate(eventRecord.date);
+          return (
+            '<div class="' + (index > 0 ? 'pt-2 mt-2 border-t border-slate-100' : '') + '">' +
+              '<div class="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">' +
+                '<div class="font-semibold text-slate-800">' + escapeHtml(dateLabel) + '</div>' +
+                '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded" style="color:' + color + ';background:' + color + '18">' +
+                  escapeHtml(eventRecord.category) +
+                '</span>' +
+              '</div>' +
+              '<div class="text-[11px] leading-relaxed text-slate-700 whitespace-normal max-w-[320px]">' +
+                escapeHtml(eventRecord.text) +
+              '</div>' +
+            '</div>'
+          );
+        }).join("");
+
         hoverPopover.innerHTML =
-          '<div class="flex flex-col items-start gap-1.5 pb-2 mb-2 border-b border-slate-200">' +
-            '<div class="font-semibold text-slate-800">' + escapeHtml(dateLabel) + '</div>' +
-            '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded" style="color:' + color + ';background:' + color + '18">' +
-              escapeHtml(eventRecord.category) +
-            '</span>' +
-          '</div>' +
-          '<div class="text-[11px] leading-relaxed text-slate-700 whitespace-normal max-w-[320px]">' +
-            escapeHtml(eventRecord.text) +
-          '</div>';
+          (records.length > 1
+            ? '<div class="text-[10px] font-semibold text-slate-500 pb-1.5 mb-2 border-b border-slate-200">' +
+                records.length + ' événements regroupés' +
+              '</div>'
+            : '') +
+          eventItemsHtml;
         hoverPopover.classList.remove("hidden");
 
         const wrapRect = chartWrapper.getBoundingClientRect();
@@ -4135,7 +4161,7 @@ const FUSION_PRESETS = [
 
       function findEventMarkerAtPoint(clientX, clientY, pointerType = "mouse") {
         const maxDistance = pointerType === "touch" ? 26 : 12;
-        let closest = null;
+        let closestGroup = null;
         let closestDistance = Infinity;
 
         svgEl.querySelectorAll(".event-marker").forEach((marker) => {
@@ -4146,22 +4172,24 @@ const FUSION_PRESETS = [
           const distance = Math.hypot(dx, dy);
           if (distance < closestDistance && distance <= maxDistance) {
             closestDistance = distance;
-            const eventIndex = Number(marker.dataset.eventIndex);
-            closest = Number.isInteger(eventIndex) ? appState.events[eventIndex] : null;
+            const groupIndex = Number(marker.dataset.eventGroupIndex);
+            closestGroup = Number.isInteger(groupIndex)
+              ? eventMarkerGroups[groupIndex]?.events || null
+              : null;
           }
         });
 
-        return closest;
+        return closestGroup;
       }
 
       function updateChartTooltip(point, timeWindow = null) {
-        const eventRecord = findEventMarkerAtPoint(
+        const eventRecords = findEventMarkerAtPoint(
           point.clientX,
           point.clientY,
           point.pointerType || "mouse"
         );
-        if (eventRecord) {
-          showEventPopover(eventRecord, point);
+        if (eventRecords?.length) {
+          showEventPopover(eventRecords, point);
           return;
         }
 
