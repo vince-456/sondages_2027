@@ -1136,7 +1136,10 @@
                         <div class="flex flex-wrap items-center justify-between gap-2">
                           <div class="flex items-center gap-2">
                             <span id="pollFilterCandidateSelectionCount" class="text-[11px] font-mono font-semibold text-slate-500">0/0</span>
-                            <button id="pollFilterCandidateLogicBtn" type="button" aria-pressed="false" aria-label="Logique OU entre les candidats sélectionnés" title="OU : au moins un candidat sélectionné doit être présent. Cliquer pour passer en ET." class="state-toggle inline-flex min-w-[2.4rem] items-center justify-center px-2 py-1 rounded text-[10px] font-bold border bg-slate-100 border-slate-200 text-slate-700 cursor-pointer">OU</button>
+                            <div class="inline-flex rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Logique entre les candidats sélectionnés">
+                              <button type="button" data-poll-filter-logic-group="candidates" data-poll-filter-logic="or" aria-pressed="true" title="OU : au moins un candidat sélectionné doit être présent." class="poll-filter-logic-btn state-toggle px-2.5 py-1 rounded-md text-[10px] font-semibold border bg-blue-600 border-blue-600 text-white shadow-2xs transition cursor-pointer">OU</button>
+                              <button type="button" data-poll-filter-logic-group="candidates" data-poll-filter-logic="and" aria-pressed="false" title="ET : tous les candidats sélectionnés doivent être présents dans le même sondage." class="poll-filter-logic-btn state-toggle px-2.5 py-1 rounded-md text-[10px] font-semibold border bg-slate-100 border-slate-200 text-slate-700 transition cursor-pointer">ET</button>
+                            </div>
                           </div>
                           <div class="flex gap-1">
                             <button id="selectAllPollFilterCandidatesBtn" type="button" class="px-2 py-1 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">Tout sélectionner</button>
@@ -1157,7 +1160,13 @@
                     <div id="drawerPollFilterSondeursListBody" class="drawer-accordion" data-open="false" inert>
                       <div class="drawer-accordion-inner space-y-2 px-2.5 pb-2.5 pt-2.5">
                         <div class="flex items-center justify-between gap-2">
-                          <span id="pollFilterSondeurSelectionCount" class="text-[11px] font-mono font-semibold text-slate-500">0/0</span>
+                          <div class="flex items-center gap-2">
+                            <span id="pollFilterSondeurSelectionCount" class="text-[11px] font-mono font-semibold text-slate-500">0/0</span>
+                            <div class="inline-flex rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Logique entre les instituts sélectionnés">
+                              <button type="button" data-poll-filter-logic-group="sondeurs" data-poll-filter-logic="or" aria-pressed="true" title="OU : afficher les sondages des instituts sélectionnés." class="poll-filter-logic-btn state-toggle px-2.5 py-1 rounded-md text-[10px] font-semibold border bg-blue-600 border-blue-600 text-white shadow-2xs transition cursor-pointer">OU</button>
+                              <button type="button" data-poll-filter-logic-group="sondeurs" data-poll-filter-logic="and" aria-pressed="false" title="ET : ne garder que les vagues où tous les instituts sélectionnés ont publié un sondage." class="poll-filter-logic-btn state-toggle px-2.5 py-1 rounded-md text-[10px] font-semibold border bg-slate-100 border-slate-200 text-slate-700 transition cursor-pointer">ET</button>
+                            </div>
+                          </div>
                           <div class="flex gap-1">
                             <button id="selectAllPollFilterSondeursBtn" type="button" class="px-2 py-1 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer">Tout sélectionner</button>
                             <button id="clearPollFilterSondeursBtn" type="button" class="px-2 py-1 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer">Tout désélectionner</button>
@@ -2548,6 +2557,7 @@ const FUSION_PRESETS = [
       searchQuery: "",
       pollFilterMode: "none",
       pollFilterCandidateLogic: "or",
+      pollFilterSondeurLogic: "or",
       pollFilterCandidates: new Set(),
       pollFilterSondeurs: new Set(),
       pollFilterCandidateSearch: "",
@@ -2818,7 +2828,7 @@ const FUSION_PRESETS = [
       return smoothPointsForAggregation(baseCurvePoints, appState.smoothingPct);
     }
 
-    function isPollSurveyAllowed(row) {
+    function isPollSurveyAllowed(row, qualifyingSondeurDates = null) {
       // Le filtre s'applique à UNE ligne CSV, jamais à une vague ou à un groupe
       // de lignes partageant date, institut ou taille d'échantillon.
       if (appState.pollFilterMode === "none") return true;
@@ -2833,8 +2843,12 @@ const FUSION_PRESETS = [
               typeof row.scores[candidate] === "number" && Number.isFinite(row.scores[candidate])
             )
       );
-      const sondeurMatch = appState.pollFilterSondeurs.has(row.sondeur);
-      // La logique OU/ET s'applique aux candidats ; les instituts restent combinés en OU avec eux.
+      const selectedSondeurs = appState.pollFilterSondeurs;
+      const sondeurMatch = selectedSondeurs.size > 0 && selectedSondeurs.has(row.sondeur) && (
+        appState.pollFilterSondeurLogic === "or" ||
+        (qualifyingSondeurDates && qualifyingSondeurDates.has(row.date || row.periodEnd || row.waveKey))
+      );
+      // Les critères candidats et instituts restent combinés en OU.
       const matches = candidateMatch || sondeurMatch;
       return appState.pollFilterMode === "include" ? matches : !matches;
     }
@@ -2901,9 +2915,30 @@ const FUSION_PRESETS = [
 
     function getCurrentPollFilteredData() {
       const { rows } = appState.dataset;
+      let qualifyingSondeurDates = null;
+
+      // En logique ET, une vague est admissible lorsque chacun des instituts choisis
+      // a publié au moins un sondage à la même date de vague.
+      if (appState.pollFilterSondeurLogic === "and" && appState.pollFilterSondeurs.size > 0) {
+        const institutesByDate = new Map();
+        for (const row of rows) {
+          const waveKey = row.date || row.periodEnd || row.waveKey;
+          if (!waveKey || !appState.pollFilterSondeurs.has(row.sondeur)) continue;
+          if (!institutesByDate.has(waveKey)) institutesByDate.set(waveKey, new Set());
+          institutesByDate.get(waveKey).add(row.sondeur);
+        }
+        qualifyingSondeurDates = new Set(
+          Array.from(institutesByDate.entries())
+            .filter(([, institutes]) =>
+              Array.from(appState.pollFilterSondeurs).every((sondeur) => institutes.has(sondeur))
+            )
+            .map(([waveKey]) => waveKey)
+        );
+      }
+
       // Chaque enregistrement source est évalué séparément avant toute agrégation en vagues.
       const pollRows = rows.filter((row) =>
-        isPollSurveyAllowed(row)
+        isPollSurveyAllowed(row, qualifyingSondeurDates)
       );
       const startTs = appState.startDate ? new Date(`${appState.startDate}T00:00:00Z`).getTime() : -Infinity;
       const endTs = appState.endDate ? new Date(`${appState.endDate}T23:59:59Z`).getTime() : Infinity;
@@ -5495,17 +5530,15 @@ const FUSION_PRESETS = [
       const statusText = document.getElementById("pollFilterStatusText");
       const includeBtn = document.getElementById("pollFilterIncludeBtn");
       const excludeBtn = document.getElementById("pollFilterExcludeBtn");
-      const candidateLogicBtn = document.getElementById("pollFilterCandidateLogicBtn");
-      const candidateLogicLabel = appState.pollFilterCandidateLogic === "and"
-        ? "tous les candidats sélectionnés doivent être présents"
-        : "au moins un candidat sélectionné doit être présent";
-
-      candidateLogicBtn.textContent = appState.pollFilterCandidateLogic === "and" ? "ET" : "OU";
-      candidateLogicBtn.title = appState.pollFilterCandidateLogic === "and"
-        ? "ET : tous les candidats sélectionnés doivent être présents. Cliquer pour passer en OU."
-        : "OU : au moins un candidat sélectionné doit être présent. Cliquer pour passer en ET.";
-      candidateLogicBtn.setAttribute("aria-label", `Logique ${appState.pollFilterCandidateLogic === "and" ? "ET" : "OU"} entre les candidats sélectionnés`);
-      setStateToggle(candidateLogicBtn, appState.pollFilterCandidateLogic === "and");
+      document.querySelectorAll('[data-poll-filter-logic-group="candidates"]').forEach((button) => {
+        setStateToggle(button, button.dataset.pollFilterLogic === appState.pollFilterCandidateLogic);
+      });
+      document.querySelectorAll('[data-poll-filter-logic-group="sondeurs"]').forEach((button) => {
+        setStateToggle(button, button.dataset.pollFilterLogic === appState.pollFilterSondeurLogic);
+      });
+      document.querySelectorAll('[data-poll-filter-logic-group="sondeurs"][data-poll-filter-logic="and"]').forEach((button) => {
+        button.title = "ET : ne garder que les vagues où tous les instituts sélectionnés ont publié un sondage.";
+      });
 
       headerSummary.textContent = appState.pollFilterMode === "none"
         ? `${selectedCount} critère(s) sélectionné(s) · filtre inactif`
@@ -5518,7 +5551,7 @@ const FUSION_PRESETS = [
           ? appState.pollFilterMode === "include"
             ? "Aucun critère sélectionné : aucun sondage n'est affiché."
             : "Aucun critère sélectionné : aucun sondage n'est masqué."
-          : `${pollFilterModeLabel()} · chaque ligne CSV est vérifiée séparément ; ${appState.pollFilterCandidates.size > 0 ? candidateLogicLabel : "les instituts sélectionnés sont vérifiés en OU"} ; les instituts restent combinés en OU.`;
+          : `${pollFilterModeLabel()} · chaque sondage est vérifié séparément ; ${appState.pollFilterCandidates.size > 0 ? (appState.pollFilterCandidateLogic === "and" ? "tous les candidats choisis doivent être présents dans le même sondage" : "au moins un candidat choisi doit être présent") : "aucun candidat sélectionné"} ; ${appState.pollFilterSondeurs.size > 0 ? (appState.pollFilterSondeurLogic === "and" ? "les instituts choisis doivent tous avoir publié dans la même vague" : "au moins un institut choisi doit correspondre") : "aucun institut sélectionné"} ; les deux groupes sont combinés en OU.`;
       setStateToggle(includeBtn, appState.pollFilterMode === "include");
       setStateToggle(excludeBtn, appState.pollFilterMode === "exclude");
 
@@ -5663,14 +5696,22 @@ const FUSION_PRESETS = [
       renderAll();
     });
 
-    document.getElementById("pollFilterCandidateLogicBtn").addEventListener("click", () => {
-      appState.pollFilterCandidateLogic = appState.pollFilterCandidateLogic === "and" ? "or" : "and";
-      renderAllPreservingPollFilterScroll();
+    document.querySelectorAll("[data-poll-filter-logic-group][data-poll-filter-logic]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const logic = button.dataset.pollFilterLogic;
+        if (button.dataset.pollFilterLogicGroup === "candidates") {
+          appState.pollFilterCandidateLogic = logic;
+        } else if (button.dataset.pollFilterLogicGroup === "sondeurs") {
+          appState.pollFilterSondeurLogic = logic;
+        }
+        renderAllPreservingPollFilterScroll();
+      });
     });
 
     document.getElementById("pollFilterResetModeBtn").addEventListener("click", () => {
       appState.pollFilterMode = "none";
       appState.pollFilterCandidateLogic = "or";
+      appState.pollFilterSondeurLogic = "or";
       appState.pollFilterCandidates.clear();
       appState.pollFilterSondeurs.clear();
       appState.pollFilterCandidateSearch = "";
