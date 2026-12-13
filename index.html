@@ -5511,7 +5511,7 @@ const FUSION_PRESETS = [
           ? appState.pollFilterMode === "include"
             ? "Aucun critère sélectionné : aucun sondage n'est affiché."
             : "Aucun critère sélectionné : aucun sondage n'est masqué."
-          : `${pollFilterModeLabel()} · chaque sondage est vérifié séparément ; ${appState.pollFilterCandidates.size > 0 ? (appState.pollFilterCandidateLogic === "and" ? "tous les candidats choisis doivent être présents dans le même sondage" : "au moins un candidat choisi doit être présent") : "aucun candidat sélectionné"} ; ${appState.pollFilterSondeurs.size > 0 ? (appState.pollFilterSondeurLogic === "and" ? "les instituts choisis doivent tous avoir publié dans la même vague" : "au moins un institut choisi doit correspondre") : "aucun institut sélectionné"} ; les deux groupes sont combinés en OU.`;
+          : `${pollFilterModeLabel()} · chaque sondage est vérifié séparément ; ${appState.pollFilterCandidates.size > 0 ? (appState.pollFilterCandidateLogic === "and" ? "tous les candidats choisis doivent être présents dans le même sondage" : "au moins un candidat choisi doit être présent") : "aucun candidat sélectionné"} ; ${appState.pollFilterSondeurs.size > 0 ? "au moins un institut sélectionné doit correspondre" : "aucun institut sélectionné"} ; les deux groupes sont combinés en OU.`;
       setStateToggle(includeBtn, appState.pollFilterMode === "include");
       setStateToggle(excludeBtn, appState.pollFilterMode === "exclude");
 
