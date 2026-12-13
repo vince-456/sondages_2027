@@ -27,7 +27,9 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 CSV_PATH = ROOT / "sondages_1er_tour_2027.csv"
+EVENTS_CSV_PATH = ROOT / "evenements.csv"
 CANDIDATE_MAP_PATH = ROOT / "scripts" / "candidate_columns.json"
+WIKIPEDIA_PAGE_URL = "https://fr.wikipedia.org/wiki/Liste_de_sondages_sur_l%27%C3%A9lection_pr%C3%A9sidentielle_fran%C3%A7aise_de_2027"
 
 WIKIPEDIA_API = "https://fr.wikipedia.org/w/api.php"
 WIKIPEDIA_PAGE = "Liste_de_sondages_sur_l'élection_présidentielle_française_de_2027"
@@ -681,6 +683,178 @@ def iter_first_tour_html_tables(rendered_html: str):
             yield current_year, element
 
 
+# Une ligne éditoriale est identifiée avec la même règle structurelle que
+# celle qui permet déjà au parseur de sondages de l'ignorer : une seule cellule
+# fusionnée sur plusieurs colonnes dans un tableau du premier tour.
+EVENT_MONTH_PATTERN = (
+    r"(?:janvier|f[eé]vrier|mars|avril|mai|juin|juillet|"
+    r"ao[uû]t|septembre|octobre|novembre|d[eé]cembre)"
+)
+EVENT_DATE_RE = re.compile(
+    rf"(?<!\w)(?P<date>(?:1er|\d{{1,2}})"
+    rf"(?:\s*[-–—]\s*(?:1er|\d{{1,2}}))?"
+    rf"\s+{EVENT_MONTH_PATTERN}\s+20\d{{2}})(?!\d)",
+    flags=re.I,
+)
+
+
+def extract_event_date_and_text(value: str):
+    """Extrait la dernière date explicite d'une ligne éditoriale et son texte."""
+    matches = list(EVENT_DATE_RE.finditer(str(value or "")))
+    for match in reversed(matches):
+        parsed_dates = parse_wiki_date_range(match.group("date"), None)
+        if not parsed_dates:
+            continue
+
+        start_date, end_date = parsed_dates
+        event_text = value[:match.start()] + " " + value[match.end():]
+        event_text = re.sub(r"\(\s*\)", " ", event_text)
+        event_text = re.sub(r"\s+([,.;:])", r"\1", event_text)
+        event_text = " ".join(event_text.split()).strip(" \t\r\n-–—:;,.()")
+        if event_text:
+            return start_date, end_date, event_text
+
+    return None
+
+
+def categorize_event(value: str) -> str:
+    """Attribue une catégorie lisible sans déduire d'information absente."""
+    key = normalize(value)
+    categories = []
+
+    if re.search(r"\b(rallie|rallient|ralliement|rejoint|rejoignent|se range derriere)\b", key):
+        categories.append("Ralliement")
+    if re.search(r"\b(retire|retirent|retrait|renonce|renoncent|se retire)\b", key):
+        categories.append("Retrait")
+    if re.search(r"\b(candidature|candidat|candidate|candidats|candidates|officialise|declare sa candidature)\b", key):
+        categories.append("Candidature")
+    if re.search(r"\b(primaire|primaires|investiture)\b", key):
+        categories.append("Primaire")
+    if re.search(r"\b(alliance|accord|s allie|s allient)\b", key):
+        categories.append("Alliance")
+    if re.search(r"\b(soutien|soutient|soutiennent|apporte son soutien)\b", key):
+        categories.append("Soutien")
+
+    return " / ".join(dict.fromkeys(categories)) if categories else "Politique"
+
+
+def parse_all_first_tour_events(rendered_html: str):
+    """Extrait prudemment les événements des lignes éditoriales des tableaux."""
+    events = []
+    unknown_rows = []
+    recognized_tables = 0
+    editorial_rows = 0
+
+    for table_number, (_year, table) in enumerate(
+        iter_first_tour_html_tables(rendered_html), start=1
+    ):
+        trs, expanded = expand_html_table(table)
+        header = find_html_table_header(trs, expanded)
+        if header is None:
+            continue
+
+        recognized_tables += 1
+        header_row = header[0]
+
+        for row_index in range(header_row + 1, len(trs)):
+            direct_cells = trs[row_index].find_all(["th", "td"], recursive=False)
+            if len(direct_cells) != 1:
+                continue
+
+            cell = direct_cells[0]
+            try:
+                editorial_colspan = max(1, int(cell.get("colspan", 1)))
+            except (TypeError, ValueError):
+                editorial_colspan = 1
+
+            if editorial_colspan <= 1:
+                continue
+
+            raw_text = html_cell_text(cell)
+            if not raw_text:
+                continue
+
+            editorial_rows += 1
+            extracted = extract_event_date_and_text(raw_text)
+            if extracted is None:
+                unknown_rows.append(
+                    f"tableau {table_number}, ligne {row_index + 1}: {raw_text[:180]}"
+                )
+                continue
+
+            start_date, end_date, event_text = extracted
+            events.append({
+                "Date": start_date.isoformat(),
+                "Date de fin": end_date.isoformat() if end_date != start_date else "",
+                "Catégorie": categorize_event(event_text),
+                "Événement": event_text,
+            })
+
+    # Déduplication exacte et tri chronologique. Les événements non reconnus
+    # empêchent la réécriture du CSV afin de ne pas supprimer une information.
+    unique = {}
+    for event in events:
+        key = (
+            event["Date"],
+            event["Date de fin"],
+            normalize(event["Événement"]),
+        )
+        unique.setdefault(key, event)
+
+    result = sorted(unique.values(), key=lambda event: (event["Date"], event["Événement"]))
+    safe_to_write = (
+        recognized_tables > 0
+        and editorial_rows > 0
+        and len(result) > 0
+        and not unknown_rows
+    )
+
+    return result, {
+        "tableaux_reconnus": recognized_tables,
+        "lignes_editoriales": editorial_rows,
+        "evenements_extraits": len(result),
+        "lignes_non_reconnues": unknown_rows,
+        "safe_to_write": safe_to_write,
+    }
+
+
+def write_events_csv(events: list[dict[str, str]], revision_id: int) -> None:
+    """Écrit le CSV d'événements atomiquement, séparément du CSV des sondages."""
+    headers = [
+        "Date",
+        "Date de fin",
+        "Catégorie",
+        "Événement",
+        "Source",
+        "Révision Wikipédia",
+    ]
+    source_url = f"{WIKIPEDIA_PAGE_URL}?oldid={revision_id}"
+    rows = [
+        {
+            **event,
+            "Source": source_url,
+            "Révision Wikipédia": str(revision_id),
+        }
+        for event in events
+    ]
+
+    temp_path = EVENTS_CSV_PATH.with_suffix(EVENTS_CSV_PATH.suffix + ".tmp")
+    try:
+        with temp_path.open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.DictWriter(
+                handle,
+                fieldnames=headers,
+                extrasaction="ignore",
+                quoting=csv.QUOTE_MINIMAL,
+            )
+            writer.writeheader()
+            writer.writerows(rows)
+        temp_path.replace(EVENTS_CSV_PATH)
+    finally:
+        if temp_path.exists():
+            temp_path.unlink()
+
+
 def parse_html_table(
     table,
     default_year: int | None,
@@ -1058,12 +1232,36 @@ def main() -> int:
     candidate_mapping = load_candidate_mapping()
     rows, stats, tables = parse_all_first_tour_polls(rendered_html, headers, candidate_mapping)
 
+    # L'extraction des événements est indépendante : son éventuel échec ne
+    # bloque jamais la mise à jour des sondages.
+    events = []
+    event_stats = None
+    try:
+        events, event_stats = parse_all_first_tour_events(rendered_html)
+    except Exception as exc:  # noqa: BLE001 - les sondages doivent continuer
+        print(f"AVERTISSEMENT : extraction des événements impossible : {exc}")
+        print("Le fichier evenements.csv existant est conservé.")
+
     if not rows:
         raise RuntimeError("Aucune hypothèse du premier tour exploitable : CSV inchangé.")
 
     validate_scores_before_write(rows, headers)
     write_csv(headers, rows)
     save_candidate_mapping(candidate_mapping)
+
+    if event_stats and event_stats["safe_to_write"]:
+        write_events_csv(events, revision_id)
+        print(f"Événements politiques écrits : {len(events)}")
+        print(f"CSV des événements actualisé : {EVENTS_CSV_PATH}")
+    elif event_stats:
+        print("AVERTISSEMENT : evenements.csv conservé (extraction incomplète ou aucune ligne éditoriale datée).")
+        print(
+            "Lignes éditoriales détectées : "
+            f"{event_stats['lignes_editoriales']} ; événements extraits : "
+            f"{event_stats['evenements_extraits']}."
+        )
+        for issue in event_stats["lignes_non_reconnues"][:5]:
+            print(f"Ligne éditoriale à vérifier : {issue}")
 
     years = sorted({int(row["Année"]) for row in rows})
     print("\n=== BILAN DE L'IMPORT WIKIPÉDIA ===")
