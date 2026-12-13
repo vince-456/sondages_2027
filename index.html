@@ -2082,6 +2082,52 @@ const FUSION_PRESETS = [
       return fields;
     }
 
+
+
+    function parseEventsCSV(csvText) {
+      const lines = String(csvText || "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+
+      if (lines.length < 2) return [];
+
+      const headers = parseCSVLine(lines[0].replace(/^\uFEFF/, ""));
+      const required = ["Date", "Catégorie", "Événement"];
+      const missing = required.filter((name) => !headers.includes(name));
+      if (missing.length) {
+        throw new Error("Colonnes manquantes dans evenements.csv : " + missing.join(", "));
+      }
+
+      const events = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cells = parseCSVLine(lines[i]);
+        const row = {};
+        headers.forEach((header, index) => {
+          row[header] = cells[index] ?? "";
+        });
+
+        const date = String(row["Date"] || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+
+        const timestamp = new Date(date + "T00:00:00Z").getTime();
+        if (!Number.isFinite(timestamp)) continue;
+
+        const eventText = String(row["Événement"] || "").trim();
+        if (!eventText) continue;
+
+        events.push({
+          date,
+          timestamp,
+          category: String(row["Catégorie"] || "Politique").trim() || "Politique",
+          text: eventText,
+          source: String(row["Source"] || "").trim()
+        });
+      }
+
+      return events.sort((a, b) => a.timestamp - b.timestamp);
+    }
+
     function parseFrenchEndDate(dateLabel, year) {
       if (!dateLabel) return null;
       const yr = parseInt(year, 10);
@@ -2525,6 +2571,7 @@ const FUSION_PRESETS = [
     // =========================================================================
     const appState = {
       dataset: null,
+      events: [],
       candidateMetrics: {},
       sortedCandidates: [],
       startDate: null,
@@ -3231,7 +3278,10 @@ const FUSION_PRESETS = [
         return (appState.candidateMetrics[b]?.waveCount ?? 0) - (appState.candidateMetrics[a]?.waveCount ?? 0);
       });
       const { filteredWaves, filteredRows, seriesList } = computeFilteredAndSeries(filterData);
-      const validDates = appState.dataset.waves.map((w) => w.date).filter(Boolean);
+      const validDates = [
+        ...appState.dataset.waves.map((w) => w.date),
+        ...(appState.events || []).map((event) => event.date)
+      ].filter(Boolean).sort();
       const minDate = validDates[0] || "2023-03-31";
       const maxDate = validDates[validDates.length - 1] || "2026-12-03";
 
@@ -3429,14 +3479,17 @@ const FUSION_PRESETS = [
       const isMobileChart = window.matchMedia("(max-width: 1279px)").matches;
       const mobileChartWidth = Math.max(320, Math.floor(container.clientWidth || window.innerWidth));
       const SVG_W = isMobileChart ? mobileChartWidth : 920;
-      const SVG_H = 420;
-      const PAD = { top: 20, right: 24, bottom: 40, left: 50 };
+      const SVG_H = 454;
+      const PAD = { top: 20, right: 24, bottom: 74, left: 50 };
       const INNER_W = SVG_W - PAD.left - PAD.right;
       const INNER_H = SVG_H - PAD.top - PAD.bottom;
 
-      const validDates = appState.dataset.waves.map((w) => w.date).filter(Boolean);
-      const globalMinTs = new Date(`${validDates[0] || minDate || "2023-03-31"}T00:00:00Z`).getTime();
-      const globalMaxTs = new Date(`${validDates[validDates.length - 1] || maxDate || "2026-12-03"}T23:59:59Z`).getTime();
+      const validDates = [
+        ...appState.dataset.waves.map((w) => w.date),
+        ...(appState.events || []).map((event) => event.date)
+      ].filter(Boolean).sort();
+      const globalMinTs = new Date(validDates[0] || minDate || "2023-03-31").getTime();
+      const globalMaxTs = new Date((validDates[validDates.length - 1] || maxDate || "2026-12-03") + "T23:59:59Z").getTime();
 
       const startTs = appState.startDate
         ? new Date(`${appState.startDate}T00:00:00Z`).getTime()
@@ -3534,7 +3587,7 @@ const FUSION_PRESETS = [
       svgParts.push(`<line x1="${PAD.left}" y1="${PAD.top + INNER_H}" x2="${PAD.left + INNER_W}" y2="${PAD.top + INNER_H}" stroke="#cbd5e1" stroke-width="0.9" />`);
 
       // Groupe translatable pendant le glisser horizontal (zero re-render par frame)
-      svgParts.push(`<g clip-path="url(#evolutionPlotClip)"><g id="panSeriesGroup">`);
+      svgParts.push(`<g id="panSeriesGroup"><g clip-path="url(#evolutionPlotClip)">`);
       // 1) Tous les points transparents sont dessinés en premier,
       // afin qu'ils restent toujours derrière les courbes de toutes les séries.
       if (appState.showTransparentPoints) {
@@ -3597,6 +3650,52 @@ const FUSION_PRESETS = [
             }
           }
         }
+      }
+      svgParts.push(`</g>`);
+
+      // Marqueurs d'événements : carrés colorés, placés sous les libellés de dates.
+      const eventCategoryColors = {
+        "Candidature": "#2563eb",
+        "Retrait": "#dc2626",
+        "Ralliement": "#16a34a",
+        "Primaire": "#7c3aed",
+        "Débat": "#0891b2",
+        "Judiciaire": "#d97706",
+        "Élection": "#db2777",
+        "Nomination": "#0d9488",
+        "Gouvernement": "#475569",
+        "Alliance": "#ea580c",
+        "Soutien": "#ca8a04",
+        "Politique": "#64748b"
+      };
+      const visibleEvents = (appState.events || [])
+        .map((event, index) => ({ ...event, index }))
+        .filter((event) => event.timestamp >= startTs && event.timestamp <= endTs)
+        .sort((a, b) => a.timestamp - b.timestamp);
+
+      const eventLaneLastX = [];
+      const eventMarkerSize = 7;
+      const eventMarkerBaseY = 414;
+      const eventLaneGap = 9;
+      svgParts.push(`<g id="eventMarkersGroup">`);
+      for (const event of visibleEvents) {
+        const x = scaleX(event.timestamp);
+        let lane = eventLaneLastX.findIndex(
+          (lastX) => x - lastX >= eventMarkerSize + 3
+        );
+        if (lane === -1) lane = eventLaneLastX.length;
+        eventLaneLastX[lane] = x;
+
+        const color = eventCategoryColors[event.category] || "#64748b";
+        const y = eventMarkerBaseY + lane * eventLaneGap;
+        svgParts.push(
+          '<rect class="event-marker" data-event-index="' + event.index +
+          '" x="' + (x - eventMarkerSize / 2).toFixed(2) +
+          '" y="' + (y - eventMarkerSize / 2).toFixed(2) +
+          '" width="' + eventMarkerSize + '" height="' + eventMarkerSize +
+          '" rx="1.5" fill="' + color +
+          '" stroke="#ffffff" stroke-width="1.2" style="cursor:pointer" />'
+        );
       }
       svgParts.push(`</g></g>`);
 
@@ -3975,6 +4074,107 @@ const FUSION_PRESETS = [
         hoverPopover.style.top = `${topPos}px`;
       }
 
+
+
+      const getEventCategoryColor = (category) => ({
+        "Candidature": "#2563eb",
+        "Retrait": "#dc2626",
+        "Ralliement": "#16a34a",
+        "Primaire": "#7c3aed",
+        "Débat": "#0891b2",
+        "Judiciaire": "#d97706",
+        "Élection": "#db2777",
+        "Nomination": "#0d9488",
+        "Gouvernement": "#475569",
+        "Alliance": "#ea580c",
+        "Soutien": "#ca8a04",
+        "Politique": "#64748b"
+      }[category] || "#64748b");
+
+      function showEventPopover(eventRecord, point) {
+        hoverLine.classList.add("hidden");
+        const color = getEventCategoryColor(eventRecord.category);
+        const dateLabel = formatFrenchIsoDate(eventRecord.date);
+        hoverPopover.innerHTML =
+          '<div class="flex flex-col items-start gap-1.5 pb-2 mb-2 border-b border-slate-200">' +
+            '<div class="font-semibold text-slate-800">' + escapeHtml(dateLabel) + '</div>' +
+            '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded" style="color:' + color + ';background:' + color + '18">' +
+              escapeHtml(eventRecord.category) +
+            '</span>' +
+          '</div>' +
+          '<div class="text-[11px] leading-relaxed text-slate-700 whitespace-normal max-w-[320px]">' +
+            escapeHtml(eventRecord.text) +
+          '</div>';
+        hoverPopover.classList.remove("hidden");
+
+        const wrapRect = chartWrapper.getBoundingClientRect();
+        const relX = point.clientX - wrapRect.left;
+        const relY = point.clientY - wrapRect.top;
+        const popW = Math.min(hoverPopover.offsetWidth || 280, Math.max(0, wrapRect.width - 16));
+        const popH = hoverPopover.offsetHeight || 100;
+        const preferredLeft = relX + 16 + popW > wrapRect.width ? relX - popW - 16 : relX + 16;
+        const leftPos = Math.max(8, Math.min(wrapRect.width - popW - 8, preferredLeft));
+        let topPos = Math.max(8, Math.min(wrapRect.height - popH - 8, relY - popH / 2));
+
+        if (window.matchMedia("(max-width: 1279px)").matches) {
+          const minVisibleTop = 8 - wrapRect.top;
+          const maxVisibleTop = window.innerHeight - popH - 8 - wrapRect.top;
+          const isTouchOnMobile = isMobileChart && point.pointerType === "touch";
+          const preferredMobileTop = isTouchOnMobile
+            ? Math.max(8, 8 - wrapRect.top)
+            : relY - popH / 2;
+          topPos = Math.max(minVisibleTop, Math.min(maxVisibleTop, preferredMobileTop));
+        }
+
+        hoverPopover.style.left = leftPos + "px";
+        hoverPopover.style.top = topPos + "px";
+      }
+
+      function findEventMarkerAtPoint(clientX, clientY, pointerType = "mouse") {
+        const maxDistance = pointerType === "touch" ? 26 : 12;
+        let closest = null;
+        let closestDistance = Infinity;
+
+        svgEl.querySelectorAll(".event-marker").forEach((marker) => {
+          const rect = marker.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const dx = clientX - (rect.left + rect.width / 2);
+          const dy = clientY - (rect.top + rect.height / 2);
+          const distance = Math.hypot(dx, dy);
+          if (distance < closestDistance && distance <= maxDistance) {
+            closestDistance = distance;
+            const eventIndex = Number(marker.dataset.eventIndex);
+            closest = Number.isInteger(eventIndex) ? appState.events[eventIndex] : null;
+          }
+        });
+
+        return closest;
+      }
+
+      function updateChartTooltip(point, timeWindow = null) {
+        const eventRecord = findEventMarkerAtPoint(
+          point.clientX,
+          point.clientY,
+          point.pointerType || "mouse"
+        );
+        if (eventRecord) {
+          showEventPopover(eventRecord, point);
+          return;
+        }
+
+        const rect = svgEl.getBoundingClientRect();
+        const svgY = rect.height
+          ? ((point.clientY - rect.top) / rect.height) * SVG_H
+          : 0;
+        if (svgY > PAD.top + INNER_H + 24) {
+          hoverLine.classList.add("hidden");
+          hoverPopover.classList.add("hidden");
+          return;
+        }
+
+        updateHoverDayTable(point, timeWindow);
+      }
+
       // Glissement horizontal fluide sur l'axe X quand zoomé :
       // Translation directe en temps réel pendant le mouvement, puis validation des dates au relâchement.
       let panOriginSvgX = null;
@@ -4022,7 +4222,14 @@ const FUSION_PRESETS = [
       svgEl.addEventListener("mousedown", (e) => {
         if (!isZoomed) return;
         const x = toSvgX(e.clientX);
-        if (x >= PAD.left && x <= PAD.left + INNER_W) {
+        const rect = svgEl.getBoundingClientRect();
+        const y = rect.height ? ((e.clientY - rect.top) / rect.height) * SVG_H : 0;
+        if (
+          x >= PAD.left &&
+          x <= PAD.left + INNER_W &&
+          y >= PAD.top &&
+          y <= PAD.top + INNER_H
+        ) {
           panOriginSvgX = x;
           currentDeltaSvgX = 0;
           hoverPopover.classList.add("hidden");
@@ -4042,7 +4249,7 @@ const FUSION_PRESETS = [
           return;
         }
         touchTooltipPinned = false;
-        updateHoverDayTable(e);
+        updateChartTooltip(e);
       });
 
       const commitPan = () => {
@@ -4305,7 +4512,7 @@ const FUSION_PRESETS = [
             isScrolling: false
           };
           touchTooltipPinned = true;
-          updateHoverDayTable({
+          updateChartTooltip({
             clientX: touch.clientX,
             clientY: touch.clientY,
             pointerType: "touch"
@@ -4482,7 +4689,7 @@ const FUSION_PRESETS = [
           };
 
           touchTooltipPinned = true;
-          updateHoverDayTable({
+          updateChartTooltip({
             clientX: cursorClientX,
             clientY: touch.clientY,
             pointerType: "touch"
@@ -4496,7 +4703,7 @@ const FUSION_PRESETS = [
             clientY: touch.clientY
           };
           touchTooltipPinned = true;
-          updateHoverDayTable({
+          updateChartTooltip({
             clientX: touch.clientX,
             clientY: touch.clientY,
             pointerType: "touch"
@@ -4622,7 +4829,7 @@ const FUSION_PRESETS = [
         requestAnimationFrame(() => {
           if (!svgEl.isConnected) return;
           touchTooltipPinned = true;
-          updateHoverDayTable({
+          updateChartTooltip({
             clientX: anchor.clientX,
             clientY: anchor.clientY,
             pointerType: "touch"
@@ -5998,20 +6205,44 @@ const FUSION_PRESETS = [
     async function initDatasetFromCsv() {
       try {
         const csvUrl = new URL("sondages_1er_tour_2027.csv", window.location.href);
-        csvUrl.searchParams.set("v", String(Date.now()));
-        const response = await fetch(csvUrl, { cache: "no-store" });
+        const eventsCsvUrl = new URL("evenements.csv", window.location.href);
+        const cacheBuster = String(Date.now());
+        csvUrl.searchParams.set("v", cacheBuster);
+        eventsCsvUrl.searchParams.set("v", cacheBuster);
+
+        const [response, eventsResponse] = await Promise.all([
+          fetch(csvUrl, { cache: "no-store" }),
+          fetch(eventsCsvUrl, { cache: "no-store" }).catch((error) => {
+            console.warn("Impossible de charger evenements.csv :", error);
+            return null;
+          })
+        ]);
+
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status} lors du chargement du CSV.`);
+          throw new Error("HTTP " + response.status + " lors du chargement du CSV.");
         }
+
         const rawCsv = await response.text();
         const initialDataset = parsePollingCSV(rawCsv, "sondages_1er_tour_2027.csv");
         if (!initialDataset.rows.length) {
           throw new Error("Le CSV ne contient aucune ligne exploitable.");
         }
+
+        appState.events = [];
+        if (eventsResponse && eventsResponse.ok) {
+          try {
+            appState.events = parseEventsCSV(await eventsResponse.text());
+          } catch (eventsError) {
+            console.warn("Le CSV des événements est invalide ; le graphique sera chargé sans événements.", eventsError);
+          }
+        } else {
+          console.warn("evenements.csv indisponible ; le graphique sera chargé sans événements.");
+        }
+
         loadDatasetIntoState(initialDataset);
         showNotice("");
       } catch (err) {
-        showNotice(`Impossible de charger sondages_1er_tour_2027.csv : ${err.message}`);
+        showNotice("Impossible de charger sondages_1er_tour_2027.csv : " + err.message);
         console.error(err);
       }
     }
