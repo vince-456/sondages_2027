@@ -717,36 +717,6 @@ def extract_event_date_and_text(value: str):
     return None
 
 
-def categorize_event(value: str) -> str:
-    """Attribue une catégorie principale, pour garder une frise lisible."""
-    key = normalize(value)
-
-    # Une seule catégorie principale évite les libellés cumulant tous les mots
-    # présents dans la phrase (par exemple « retrait / candidature / alliance »).
-    if re.search(r"\b(rallie|rallient|ralliement|rejoint|rejoignent|se range derriere)\b", key):
-        return "Ralliement"
-    if re.search(r"\b(retire|retirent|retrait|renonce|renoncent|se retire)\b", key):
-        return "Retrait"
-    if re.search(r"\b(debat|debats)\b", key):
-        return "Débat"
-    if re.search(r"\b(primaire|primaires|investiture)\b", key):
-        return "Primaire"
-    if re.search(r"\b(condamne|condamnee|condamnation|ineligi|proces)\b", key):
-        return "Judiciaire"
-    if re.search(r"\b(nomme|nommee|nomination)\b", key):
-        return "Nomination"
-    if re.search(r"\b(elu|elue|reeelu|reelection|remporte)\b", key):
-        return "Élection"
-    if re.search(r"\b(tombe|demission|non confiance|gouvernement)\b", key):
-        return "Gouvernement"
-    if re.search(r"\b(candidature|candidat|candidate|officialise|declare sa candidature|se declare candidat)\b", key):
-        return "Candidature"
-    if re.search(r"\b(alliance|accord|s allie|s allient)\b", key):
-        return "Alliance"
-    if re.search(r"\b(soutien|soutient|soutiennent|apporte son soutien)\b", key):
-        return "Soutien"
-    return "Politique"
-
 
 def parse_all_first_tour_events(rendered_html: str):
     """Extrait prudemment les événements des lignes éditoriales des tableaux."""
@@ -795,7 +765,6 @@ def parse_all_first_tour_events(rendered_html: str):
             start_date, end_date, event_text = extracted
             events.append({
                 "Date": start_date.isoformat(),
-                "Catégorie": categorize_event(event_text),
                 "Événement": event_text,
             })
 
@@ -831,7 +800,6 @@ def write_events_csv(events: list[dict[str, str]], revision_id: int) -> None:
     # La révision reste incluse dans l'URL source via oldid, sans colonne dédiée.
     headers = [
         "Date",
-        "Catégorie",
         "Événement",
         "Source",
     ]
@@ -839,7 +807,6 @@ def write_events_csv(events: list[dict[str, str]], revision_id: int) -> None:
     rows = [
         {
             "Date": event["Date"],
-            "Catégorie": event["Catégorie"],
             "Événement": event["Événement"],
             "Source": source_url,
         }
