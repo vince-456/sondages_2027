@@ -2114,7 +2114,7 @@ const FUSION_PRESETS = [
       if (lines.length < 2) return [];
 
       const headers = parseCSVLine(lines[0].replace(/^\uFEFF/, ""));
-      const required = ["Date", "Catégorie", "Événement"];
+      const required = ["Date", "Événement"];
       const missing = required.filter((name) => !headers.includes(name));
       if (missing.length) {
         throw new Error("Colonnes manquantes dans evenements.csv : " + missing.join(", "));
@@ -2140,7 +2140,6 @@ const FUSION_PRESETS = [
         events.push({
           date,
           timestamp,
-          category: String(row["Catégorie"] || "Politique").trim() || "Politique",
           text: eventText,
           source: String(row["Source"] || "").trim()
         });
@@ -4112,35 +4111,14 @@ const FUSION_PRESETS = [
 
 
 
-      const getEventCategoryColor = (category) => ({
-        "Candidature": "#2563eb",
-        "Retrait": "#dc2626",
-        "Ralliement": "#16a34a",
-        "Primaire": "#7c3aed",
-        "Débat": "#0891b2",
-        "Judiciaire": "#d97706",
-        "Élection": "#db2777",
-        "Nomination": "#0d9488",
-        "Gouvernement": "#475569",
-        "Alliance": "#ea580c",
-        "Soutien": "#ca8a04",
-        "Politique": "#64748b"
-      }[category] || "#64748b");
-
       function showEventPopover(eventRecords, point) {
         hoverLine.classList.add("hidden");
         const records = Array.isArray(eventRecords) ? eventRecords : [eventRecords];
         const eventItemsHtml = records.map((eventRecord, index) => {
-          const color = getEventCategoryColor(eventRecord.category);
           const dateLabel = formatFrenchIsoDate(eventRecord.date);
           return (
             '<div class="' + (index > 0 ? 'pt-2 mt-2 border-t border-slate-100' : '') + '">' +
-              '<div class="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">' +
-                '<div class="font-semibold text-slate-800">' + escapeHtml(dateLabel) + '</div>' +
-                '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded" style="color:' + color + ';background:' + color + '18">' +
-                  escapeHtml(eventRecord.category) +
-                '</span>' +
-              '</div>' +
+              '<div class="font-semibold text-slate-800 mb-1">' + escapeHtml(dateLabel) + '</div>' +
               '<div class="text-[11px] leading-relaxed text-slate-700 whitespace-normal max-w-[320px]">' +
                 escapeHtml(eventRecord.text) +
               '</div>' +
