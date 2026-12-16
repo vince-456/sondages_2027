@@ -710,13 +710,15 @@ def extract_event_date_and_text(value: str):
         event_text = value[:match.start()] + " " + value[match.end():]
         event_text = re.sub(r"\(\s*\)", " ", event_text)
         event_text = re.sub(r"\s+([,.;:])", r"\1", event_text)
-        event_text = " ".join(event_text.split()).strip(" \t\r\n-–—:;,.()")
+        event_text = " ".join(event_text.split()).strip(" \t\r\n-–—:;")
+
+        if event_text and event_text[-1] not in ".!?…":
+            event_text += "."
+
         if event_text:
             return start_date, end_date, event_text
 
     return None
-
-
 
 def parse_all_first_tour_events(rendered_html: str):
     """Extrait prudemment les événements des lignes éditoriales des tableaux."""
