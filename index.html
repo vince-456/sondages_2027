@@ -1353,6 +1353,13 @@
 		},
 		// --- 8 NOUVEAUX BLOCS PARTIE ---
 		{
+			id: "Candidats Reconquête",
+			label: "Candidats Reconquête",
+			group: "Partis & alliances",
+			badgeClass: "bg-[#EEF0FA] text-[#0B0B66] border-[#0B0B66] hover:bg-[#E1E5F4]",
+			members: ["Zemmour", "Knafo", "Villiers"]
+		},
+		{
 			id: "Candidats RN",
 			label: "Candidats RN",
 			group: "Partis & alliances",
@@ -1360,11 +1367,20 @@
 			members: ["Bardella", "Le Pen"]
 		},
 		{
-			id: "Candidats Reconquête",
-			label: "Candidats Reconquête",
+			id: "Candidats LR",
+			label: "Candidats LR",
 			group: "Partis & alliances",
-			badgeClass: "bg-[#EEF0FA] text-[#0B0B66] border-[#0B0B66] hover:bg-[#E1E5F4]",
-			members: ["Zemmour", "Knafo", "Villiers"]
+			badgeClass: "bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100",
+			badgeStyle: getPartyBadgeStyle("#0055A4"),
+			members: ["Retailleau", "Barnier", "Wauquiez", "Bertrand", "Pécresse"]
+		},
+		{
+			id: "Candidats RE",
+			label: "Candidats RE",
+			group: "Partis & alliances",
+			badgeClass: "bg-yellow-50 text-yellow-900 border-yellow-200 hover:bg-yellow-100",
+			badgeStyle: getPartyBadgeStyle("#FFD600"),
+			members: ["Attal", "Lecornu", "Darmanin", "Borne", "Castex", "Braun-Pivet", "Macron", "Le Maire"]
 		},
 		{
 			id: "Candidats EPR",
@@ -1469,10 +1485,6 @@
 	"Guedj": "#EC407A",           // PS
 	"Delga": "#C2185B",           // PS
 	"Hidalgo": "#F06292",         // PS
-	"Candidat PS / PP": "#FF8080",  // Alliance PS / PP
-	"Candidat de la gauche unie": "#8B1E3F",
-	"Candidat de gauche hors LFI": "#E85D75",
-	"Candidat de gauche hors PS / PP": "#A31621",
 
 	// Centre & Macronie (RE / Horizons / MoDem / EPR)
 	"Philippe": "#4F86F7",        // Horizons
@@ -1485,7 +1497,6 @@
 	"Castex": "#38BDF8",          // Centre-droit
 	"Braun-Pivet": "#7DD3FC",     // Centre-droit
 	"Macron": "#FFD600",          // Renaissance
-	"Candidat EPR": "#FACC15",    // Coalition EPR
 
 	// Droite, LR & Souverainistes
 	"Retailleau": "#0066CC",      // LR
@@ -1496,7 +1507,6 @@
 	"Barnier": "#0D47A1",         // LR
 	"Riner": "#3949AB",           // Droite
 	"Pécresse": "#0288D1",        // LR / Libres !
-	"Candidat LR": "#0055A4",     // LR
 	"Dupont-Aignan": "#003399",   // DLF
 	"Asselineau": "#1A237E",      // UPR
 	"Lassalle": "#795548",        // Résistons ! / divers
@@ -1504,7 +1514,6 @@
 	// Extrême droite & Reconquête
 	"Le Pen": "#0D378A",          // RN
 	"Bardella": "#13409A",        // RN
-	"Candidat RN": "#092C70",     // RN
 	"Zemmour": "#2E1A47",         // Reconquête
 	"Knafo": "#4A148C",           // Reconquête
 	"Villiers": "#283593",        // Souverainiste
@@ -1512,7 +1521,6 @@
 
 	"Polony": "#6A1B9A",          // Souverainiste
 	"Lagarde": "#5E35B1",         // Divers
-	"Candidat divers": "#64748B",
 	};
 
 	function getCandidateColor(name, fallbackColor = "#8E9AAF") {
@@ -1599,19 +1607,16 @@
 		"Barnier": "LR",
 		"Riner": "SE",
 		"Pécresse": "LR",
-		"Candidat LR": "LR",
 		"Dupont-Aignan": "DLF",
 		"Asselineau": "UPR",
 		"Lassalle": "RES",
 		"Le Pen": "RN",
 		"Bardella": "RN",
-		"Candidat RN": "RN",
 		"Zemmour": "REC",
 		"Knafo": "REC",
 		"Villiers": "REC",
 		"Polony": "SE",
 		"Lagarde": "SE",
-		"Candidat divers": "SE"
 	};
 
 	function hexToRgb(hex) {
@@ -2016,8 +2021,28 @@ const FUSION_PRESETS = [
 	{ id: "preset-bloc-gauche", name: "Bloc de gauche", group: "Grands blocs", members: ["Arthaud", "Poutou", "Mélenchon", "Roussel", "Tondelier", "Faure", "Ruffin", "Rousseau", "Royal", "Maurel", "Glucksmann", "Hollande", "Guedj", "Delga", "Bouamrane", "Cazeneuve", "Jadot", "Hidalgo"], mode: "sum", color: "#be123c", active: false, hideMembers: false },
 	{ id: "preset-bloc-centre", name: "Bloc du centre", group: "Grands blocs", members: ["Glucksmann", "Hollande", "Guedj", "Delga", "Bouamrane", "Cazeneuve", "Jadot", "Hidalgo", "Attal", "Bayrou", "Borne", "Le Maire", "Darmanin", "Lecornu", "Castex", "Braun-Pivet", "Philippe", "Macron", "Villepin", "Lassalle"], mode: "sum", color: "#b45309", active: false, hideMembers: false },
 	{ id: "preset-bloc-droite", name: "Bloc de droite", group: "Grands blocs", members: ["Philippe", "Villepin", "Lassalle", "Retailleau", "Lisnard", "Wauquiez", "Bertrand", "Pécresse", "Lagarde", "Barnier", "Zemmour", "Dupont-Aignan", "Le Pen", "Bardella", "Knafo", "Villiers"], mode: "sum", color: "#1d4ed8", active: false, hideMembers: false },
-	{ id: "preset-bloc-rn", name: "Candidats RN", group: "Partis & alliances", members: ["Bardella", "Le Pen"], mode: "sum", color: "#0D378A", active: false, hideMembers: false },
 	{ id: "preset-bloc-reconquete", name: "Candidats Reconquête", group: "Partis & alliances", members: ["Zemmour", "Knafo", "Villiers"], mode: "sum", color: "#0B0B66", active: false, hideMembers: false },
+	{ id: "preset-bloc-rn", name: "Candidats RN", group: "Partis & alliances", members: ["Bardella", "Le Pen"], mode: "sum", color: "#0D378A", active: false, hideMembers: false },
+	{
+		id: "preset-bloc-lr",
+		name: "Candidats LR",
+		group: "Partis & alliances",
+		members: ["Retailleau", "Wauquiez", "Bertrand", "Barnier", "Pécresse"],
+		mode: "sum",
+		color: "#0055A4",
+		active: false,
+		hideMembers: false
+	},
+	{
+		id: "preset-bloc-re",
+		name: "Candidats RE",
+		group: "Partis & alliances",
+		members: ["Attal", "Lecornu", "Darmanin", "Borne", "Castex", "Braun-Pivet", "Macron", "Le Maire"],
+		mode: "sum",
+		color: "#FFD600",
+		active: false,
+		hideMembers: false
+	},
 	{ id: "preset-bloc-epr", name: "Candidats EPR", group: "Partis & alliances", members: ["Borne", "Castex", "Darmanin", "Lecornu", "Attal", "Braun-Pivet", "Le Maire", "Bayrou", "Philippe", "Macron"], mode: "sum", color: "#EAB308", active: false, hideMembers: false },
 	{ id: "preset-bloc-ecologistes", name: "Candidats Les Écologistes", group: "Partis & alliances", members: ["Tondelier", "Jadot", "Rousseau"], mode: "sum", color: "#00A85F", active: false, hideMembers: false },
 	{ id: "preset-bloc-ps-pp", name: "Candidats PS/PP", group: "Partis & alliances", members: ["Glucksmann", "Cazeneuve", "Hollande", "Guedj", "Delga", "Bouamrane", "Faure", "Royal", "Maurel", "Hidalgo"], mode: "sum", color: "#E5007D", active: false, hideMembers: false },
